@@ -17,7 +17,7 @@ date: 2026-09-24
 links:
   - label: "Email (corresponding author)"
     href: "mailto:g.peixoto@rlg.sys.es.osaka-u.ac.jp"
-excerpt: "A training-free safety layer that reroutes the whole arm of a robot driven by a frozen generative policy around a moving obstacle, raising the safe success rate from 20.5 per cent for the frozen policy and 32.7 per cent for the best baseline to 61.5 per cent with no collision."
+excerpt: "A training-free safety layer that reroutes the whole arm of a robot under a frozen generative policy around a moving obstacle. In the pick-and-place task with a moving human arm, it raises the safe success rate of Diffusion Policy from 20.5 per cent to 61.5 per cent with no collision, while no baseline exceeds 32.7 per cent with our generators."
 bibtex: |
   @misc{peixotodecarvalho2026presage,
     title  = {{PRESAGE}: Predictive {RE}routing for Safe Action {GE}neration},
@@ -36,31 +36,42 @@ import 'katex/dist/katex.min.css';
 
 ## Abstract
 
-From diffusion planners to vision-language-action models, generative motion policies learn complex manipulation from demonstrations. However, they have no mechanism to avoid collisions with a previously unseen or moving obstacle. We present PRESAGE, a training-free safety layer that uses a single control barrier function specification to protect the whole arm of a robot driven by a frozen generative policy against collisions. The specification is enforced as soft guidance at generation time, as a model predictive control filter at execution time, or as both. The layer anticipates obstacle motion and reroutes every arm link and the carried object around the obstacle, instead of restricting the constraint to the end effector or braking along the motion plan. The layer is generator-agnostic and embodiment-agnostic by construction. We evaluate it on diffusion and flow-matching policies, across two manipulation tasks, four simulated robot arms and a real robot, with a human arm model as the moving obstacle. The filter is the strongest configuration, raising the safe success rate from 20.5% for the frozen policy and 32.7% for the best baseline to 61.5% with no collision. The same layer lowers the collision rate of two frozen vision-language-action policies without retraining. To the best of our knowledge this is the first training-free safety layer that reroutes the whole arm of a robot driven by a frozen generative policy in anticipation of a moving obstacle, as is common in shared human-robot workspaces.
+From diffusion planners to vision-language-action models, generative motion policies learn complex manipulation from demonstrations. However, they have no mechanism to avoid collisions with a previously unseen or moving obstacle. We present PRESAGE, a training-free safety layer that uses a single control barrier function specification to protect the whole arm of a robot under a frozen generative policy against collisions. The specification is enforced as soft guidance at generation time, as a model predictive control filter at execution time, or as both. The layer reroutes every arm link and the carried object around the obstacle, using its predicted motion, instead of restricting the constraint to the end effector or braking along the motion plan. The layer is generator-agnostic and embodiment-agnostic by construction. We evaluate it on diffusion and flow-matching policies, across two manipulation tasks, four simulated robot arms and a real robot, with a human arm model as the moving obstacle. In the pick-and-place task with a moving human arm, the filter raises the safe success rate of Diffusion Policy from 20.5% to 61.5% with no collision, while no baseline exceeds 32.7% with our generators. Furthermore, we evaluate it on two vision-language-action benchmarks, where it lowers the collision rate of two checkpoints of a frozen policy without retraining. To the best of our knowledge this is the first training-free safety layer that reroutes the whole arm of a robot under a frozen generative policy around a moving obstacle, as is common in shared human-robot workspaces.
 
 ## Contributions
 
 We make the following contributions toward the safe deployment of frozen generative policies in workspaces shared with people.
 
-- We integrate capsule distances, control barrier functions, obstacle motion prediction and model predictive control into one training-free safety layer that protects the whole arm of a robot driven by a frozen generative policy.
-- We evaluate the layer in three tiers of experiments. Isolation experiments test it without a generator, in-task experiments add it to the generator on two manipulation tasks and two VLA policies, and deployment experiments use estimated obstacle geometry and a real robot.
-- We show that safety must be enforced at execution time, the only stage that acts at every control step and can correct the robot between two motion plans. On the pick-and-place task, the filter raises the safe success rate from 20.5% for the frozen policy and 32.7% for the best baseline to 61.5% with no collision.
+- We propose PRESAGE, a training-free safety layer for frozen generative policies that reroutes the whole arm around a moving obstacle, through CBF conditions on every link against its predicted motion over the horizon of model predictive control. For joint actions, the filter re-anchors the same sequence of planned increments to the measured joint configuration at each control step until the next motion plan, keeping the next reference target one increment ahead of the arm even after an avoidance correction.
+- We present a collection of scenes that test generative policies in a workspace shared with a person, where a human arm advances on the robot or stands in its path, with simulated perception and its failure cases. Unlike existing benchmarks, its motions target individual links of the robot in the pick-and-place and nut assembly scenarios, so they test whether a safety layer protects the whole arm in the phases of its task.
+
+In the 156 pick-and-place episodes with Diffusion Policy and a moving human arm, the observed collision rates were 43.6% with end-effector protection and 0.0% with whole-arm protection. Both variants used obstacle prediction and a horizon of 8 control steps. We also compared guidance, the filter and both in sequence, using the same barrier. For every generator evaluated in the pick-and-place task, the filter achieved higher safe success than guidance alone. Adding guidance to the filter did not consistently improve safe success.
+
+## Problem formulation
+
+A robot arm executes a manipulation task under a frozen generative policy, in a space shared with people. The policy produces a motion plan from its observation. It was trained on demonstrations without obstacles, so it has no representation of an obstacle. An obstacle may enter the workspace while the robot moves, and it may advance on the robot. The problem is to complete the task while keeping every part of the robot, including any object it carries, clear of every obstacle.
+
+Let $G$ be a frozen generative policy that maps the current observation to a motion plan of $H$ actions, $A=(a_0,\dots,a_{H-1})$, which is one output of the generator over its prediction horizon (Chi et al., 2023). Each action $a_p$, $p=0,\dots,H-1$, specifies an absolute joint target $q^{\mathrm{tgt}}_p\in\mathbb{R}^{n}$ (tgt for target), a joint increment $\Delta q_p\in\mathbb{R}^{n}$ or an end-effector displacement for an $n$-degree-of-freedom arm, together with a gripper command. Increments are integrated relative to the measured configuration $q$.
+
+- **Safety goal:** A positive margin must separate the robot from every obstacle at all times. When safety and task completion conflict, safety takes precedence. Every person in the workspace is treated as an obstacle, so the requirement is geometric clearance with no model of contact forces, unlike ISO/TS 15066, which limits the momentum of the robot so that a permitted contact causes no pain or injury (Marvel and Norcross, 2017). We claim no compliance with the standard.
+- **Provided information:** At each control step, the true joint configuration $q$ is read from the controller, independently of the observation that $G$ receives. An estimate of the pose of every obstacle is also available at each control step, and we treat this estimate as exact. In a workspace shared with people, motion capture or depth cameras can provide this estimate for the arm of a person (Schepp et al., 2022).
+- **Assumptions:** The robot geometry is known and rigid, with a kinematic model that gives the pose of every link. The grasped object is rigidly attached to the gripper frame. The joint controller reaches each commanded joint position within one control step. The obstacle geometry available at each control step encloses the true obstacle, and obstacle motion over the next control step follows a constant-velocity model. In two standardized tasks that represent activities of daily living, the mean peak speed of the hand is 0.82 to 1.47 m/s (Valevicius et al., 2018). From these speeds and the times at which the hand reaches them, its mean acceleration to the peak speed is $a = 1.5$ to $6.6$ m/s². Under a constant acceleration $a$, a constant-velocity prediction from the last two control steps has the error $e = a\,\Delta t^2$ over the next control step $\Delta t$, which gives $e = 3.8$ to $16.5$ mm for $\Delta t = 50$ ms. These values are representative of these tasks, not worst-case bounds. A shorter control step reduces this error, so faster motion calls for a faster control loop.
 
 ## Method
 
-The safety layer protects the whole arm of a robot driven by a frozen generative policy from static and moving obstacles by a positive margin. It approximates the robot and the obstacles by capsules, whose pairwise distances are available in closed form. One barrier specification is defined on these distances. We present three configurations that use it: (1) guidance at generation time, (2) a predictive safety filter at execution time, and (3) both in sequence, which we call the hybrid. Generation time is when the generative model forms the motion plan, and execution time is when the robot moves under closed-loop control. This section defines the geometry and the barrier first, then the filter, the guidance, and the hybrid, and closes with the interface that connects the filter to each generator.
+The safety layer protects the whole arm of a robot under a frozen generative policy from static and moving obstacles by a positive margin. It approximates the robot and the obstacles by capsules, whose pairwise distances are available in closed form. One barrier specification is defined on these distances. Its configurations are guidance at generation time, a predictive safety filter (Wabersich and Zeilinger, 2021) at execution time, and both in sequence, which we call the hybrid. Generation time is when the policy forms the motion plan, and execution time is when the robot moves under closed-loop control. This section defines the geometry and the barrier first, then the filter, the guidance, and the hybrid, closes with the interface that connects the filter to each generator, and ends with a control-cycle subsection that collects the algorithm, the program and the variants.
 
-<Figure src="/projects/presage/figures/fig_overview.webp" alt="Execution of the safety layer" maxWidth="min(100%, 640px)" caption="Execution of the safety layer. The inference box shows generation, rollout, and execution, with safety enforced as guidance at generation time, as a filter at execution time, or as both. The scene is one episode: the arm (cyan capsules) carrying the can past a multi-link obstacle (red capsules), with the motion plan the filter tracks (blue), the generator rollout (orange), and the obstacle path (green)." />
+<Figure src="/projects/presage/figures/fig_overview.webp" alt="Execution of the safety layer" maxWidth="min(100%, 640px)" caption="Execution of the safety layer. The inference box shows generation, rollout, and execution, with safety enforced as guidance at generation time, as a filter at execution time, or as both. The scene corresponds to a single episode, in which the arm (cyan capsules) carries the can past a multi-link obstacle (red capsules), with the motion plan that the filter tracks (blue), the generator rollout (orange) and the obstacle path (green)." />
 
-#### Capsules
+#### Geometry
 
-We approximate the robot and every obstacle by capsules. A capsule is a line segment with a radius. Obstacle capsule $m$ has endpoints $o^{(1)}_m$ and $o^{(2)}_m$ and radius $r_m$, and robot capsule $l$ has endpoints $p^{(1)}_l(q)$ and $p^{(2)}_l(q)$ and radius $r_l$. Points on the two segments are
+We approximate the robot and every obstacle by capsules. A capsule is a line segment with a radius, and a sphere is the special case whose two segment endpoints coincide. Obstacle capsule $m$ has endpoints $o^{(1)}_m$ and $o^{(2)}_m$ and radius $r_m$, and robot capsule $l$ has endpoints $p^{(1)}_l(q)$ and $p^{(2)}_l(q)$ and radius $r_l$. Points on the two segments are
 
 $$
 a(s) = p^{(1)}_l + s\,\bigl(p^{(2)}_l - p^{(1)}_l\bigr), \qquad b(t) = o^{(1)}_m + t\,\bigl(o^{(2)}_m - o^{(1)}_m\bigr), \qquad s, t \in [0, 1].
 $$
 
-The closest pair $(s^*, t^*)$ minimizes $\lVert a(s) - b(t) \rVert$, and the signed distance between the two capsules is
+The closest pair $(s^*, t^*)$ minimizes $\lVert a(s) - b(t) \rVert$. The squared distance is a convex quadratic on the unit square, so the minimum lies at its interior stationary point or on one of its four edges, and all five candidates are computed in closed form (Ericson, 2005). The signed distance between the two capsules is
 
 $$
 d_{lm}(q) = \lVert a(s^*) - b(t^*) \rVert - (r_l + r_m),
@@ -68,103 +79,244 @@ $$
 
 which is negative when the capsules overlap.
 
-<Figure src="/projects/presage/figures/fig_capsules.webp" alt="Capsule geometry" maxWidth="min(100%, 640px)" caption="Capsule geometry. Left, the robot (cyan) and the multi-link obstacle (red) as capsules, with the closest capsule pair joined in yellow. Right, a robot capsule and an obstacle capsule, each a segment between two endpoints inflated by a radius, and the signed distance between their surfaces." />
+The robot capsule set covers every moving arm link and the gripper. After a grasp, it also includes a capsule for the carried object, fixed in the gripper frame, because the object can collide with an obstacle like any link. Each link is covered by one or more capsules fitted by hand once per robot, and their union encloses the link meshes, so a positive capsule clearance implies a positive mesh clearance. Each capsule is stored in the frame of its link, as two endpoints $e^{(i)}_l$ and a radius. Forward kinematics (FK) gives the pose $(R_l(q), T_l(q))$ of the link that carries capsule $l$, and one rigid transform maps the endpoints from the link frame to the world frame,
 
-#### Barrier
+$$
+p^{(i)}_l(q) = T_l(q) + R_l(q)\, e^{(i)}_l, \qquad i \in \{1, 2\}.
+$$
 
-We define one barrier for each pair of a robot capsule and an obstacle capsule, as its signed distance reduced by the margin $r_{\mathrm{safe}}$,
+The same FK operation also produces the Jacobian of each endpoint, the matrix that maps joint velocities to the velocity of that point, so the barrier gradient needs no further differentiation. Therefore, this construction can represent any arm, given its kinematic model and the capsule of each link.
+
+The safety margin $r_{\mathrm{safe}}>0$ is the clearance required between every robot capsule and every obstacle capsule, so the safety goal becomes $d_{lm}(q)-r_{\mathrm{safe}}\ge 0$ for every pair.
+
+<Figure src="/projects/presage/figures/fig_capsules.webp" alt="Capsule geometry" maxWidth="min(100%, 640px)" caption="Capsule geometry. Left, the robot (cyan) and the multi-link obstacle (red) as capsules, with the closest capsule pair joined in yellow. Right, a robot capsule and an obstacle capsule, each a segment between two endpoints inflated by a radius, and the signed distance $d_{lm}$ between their surfaces." />
+
+#### Control barrier function definition
+
+We define one barrier for each pair of a robot capsule and an obstacle capsule, as its signed distance reduced by the margin,
 
 $$
 h_{lm}(q) = d_{lm}(q) - r_{\mathrm{safe}}.
 $$
 
-The safe set $\mathcal{C}$ is the set of configurations at which every barrier is nonnegative,
+The safe set is the set of configurations at which every barrier is nonnegative (Ames et al., 2017; Ames et al., 2019), which is the intersection of the safe sets of the individual pairs,
 
 $$
 \mathcal{C} = \bigcap_{l,m}\{\,q : h_{lm}(q) \ge 0\,\}.
 $$
 
-The layer commands a joint velocity $\dot q_k$ at control step $k$ and holds it for one control period $\Delta t$, so the next configuration is
+The barriers are kept separate and are never reduced to their minimum over pairs.
+
+To keep every barrier nonnegative, the layer must predict how a joint motion changes each barrier. This rate of change is the gradient of the barrier with respect to the joint configuration $q$. The obstacle moves independently of the joints, so its motion does not enter this gradient. Instead, it enters through the obstacle pose at which each barrier is evaluated. As the joints move, the robot closest point $a(s^*)$ moves with its link, and both closest points $a(s^*)$ and $b(t^*)$ also slide along their segments. However, by definition these two points are at the minimum distance between the segments. At a minimum, a small slide of the points does not change the distance. Therefore, the distance changes only because the robot closest point moves with its link, so the gradient can be computed with $s^*$ held fixed. This is the Danskin theorem (Milgrom and Segal, 2002), which states that the rate of change of a minimum equals that of the function with the minimizing point held fixed.
+
+With $s^*$ held fixed, $a(s^*)$ moves with the joints like a point fixed on the link. Its Jacobian is
+
+$$
+J_a = (1 - s^*)\,J^{(1)}_l + s^*\,J^{(2)}_l,
+$$
+
+a weighted average of the Jacobians of the two endpoints. The barrier grows at the rate at which the robot closest point $a(s^*)$ moves away from the obstacle closest point $b(t^*)$. This rate is the velocity of $a(s^*)$ projected on the unit vector from $b(t^*)$ to $a(s^*)$,
+
+$$
+\frac{\partial h_{lm}}{\partial q} = \frac{\bigl(a(s^*) - b(t^*)\bigr)^{\top}}{\lVert a(s^*) - b(t^*)\rVert}\,J_a.
+$$
+
+The gradient is defined wherever the two segments do not intersect and their closest pair is unique.
+
+The gradient tells the layer how a joint motion changes each barrier. A control barrier function (CBF) uses this to limit how fast the value of each barrier may decrease, in proportion to that value (Ames et al., 2019). Far from the obstacle the value may decrease quickly, and the allowed decrease becomes smaller as the value gets closer to zero, so the robot slows its approach and stops at the margin. The layer commands a joint velocity $\dot q_k$ at control step $k$ and holds it for one control period $\Delta t$, so the next configuration is
 
 $$
 q_{k+1} = q_k + \dot q_k\,\Delta t.
 $$
 
-Each barrier has relative degree one, so a condition on the next control step is sufficient, and we impose the discrete-time CBF condition on every pair,
+Therefore, the command changes every barrier already at the next control step, through the gradient. In control terms, each barrier has relative degree one, that is, the command acts on it directly, not through an acceleration or a torque. A condition on the next control step is then sufficient, and the higher-order construction needed for a higher relative degree (Xiao and Belta, 2019) is not required. We impose the discrete-time CBF condition (Agrawal and Sreenath, 2017) on every pair,
 
 $$
 h_{lm}(q_{k+1}) \ge (1-\gamma)\,h_{lm}(q_k),
 $$
 
-where the barrier gain $\gamma$, with $0<\gamma\le 1$, is the largest fraction of the current barrier value that one control step may remove.
+where the barrier gain $\gamma$ is the largest fraction of the current barrier value that one control step may remove. The gain must satisfy $0<\gamma\le 1$. Above 1 the condition allows a barrier to become negative within one control step, and at 0 it forbids any approach to the obstacle. Each barrier also depends on the pose of its obstacle capsule, so $h_{lm}(q_k)$ is evaluated at the obstacle pose of control step $k$, and $h_{lm}(q_{k+1})$ at that of step $k+1$.
 
-#### Predictive filter
+Our decision to impose the condition on every pair, not on the smallest barrier, contrasts with the whole-arm barrier (Singletary et al., 2022), which uses a single signed distance between the whole robot and its environment. This decision keeps the smallest barrier safe as well. If every pair satisfies the condition, then so does the pair with the smallest barrier, so the smallest barrier cannot fall faster than the condition allows. Additionally, the layer never needs the gradient of the smallest barrier, which does not always exist. The smallest barrier switches from one pair to another where a different pair becomes the closest, and at each switch it has a corner with no gradient. Nonsmooth barrier function theory (Glotfelter et al., 2017) shows that, at such a corner, the condition needs to hold only for the pairs that attain the minimum. It also imposes one condition per barrier, as we do. Within one pair, a similar case remains. When the two segments are parallel and overlap, the closest points are not unique, and the gradient of the selected points can overstate how fast the distance grows. The layer may then accept a motion whose true effect on the barrier is worse than predicted, which is the one case in which the construction is optimistic.
 
-The filter acts at execution time and corrects each command before the robot executes it. It expresses the first $N$ actions of the motion plan as joint increments $\Delta q_0,\dots,\Delta q_{N-1}$, where $N$ is the horizon, and at every control step adds them to the measured configuration $q_0$,
+#### Predictive safety filter
 
-$$
-q^{\mathrm{ref}}_0 = q_0, \qquad q^{\mathrm{ref}}_k = q_0 + \sum_{j<k} \Delta q_j, \qquad k = 1,\dots,N.
-$$
+The filter acts at execution time and corrects each command before the robot executes it. At every control step it reads the measured joint configuration and the current obstacle pose. It follows the idea of a predictive safety filter, which changes the command of a learned controller as little as necessary to keep the system safe (Wabersich and Zeilinger, 2021). Unlike that filter, which corrects a single proposed input, ours tracks the future actions of the motion plan over its horizon. The correction comes from model predictive control (MPC), that is, a short optimization over the next few control steps that is solved again at every control step, with only its first command executed. The MPC-CBF formulation (Zeng et al., 2021) places a CBF condition as a constraint of this optimization, and we use it with the condition of the previous subsection. The horizon lets the filter take future states into account, instead of only the current state (Zeng et al., 2021). The filter reads only the motion plan that the policy produces as its reference. The policy observes the robot after the corrections of the filter, so it generates each new motion plan from the corrected state.
 
-It chooses the joint velocities $\dot q_0,\dots,\dot q_{N-1}$, which move the robot through the integrator above, and minimizes a cost that keeps the configurations close to the reference and penalizes large velocities,
+At each replanning step, the policy produces a new motion plan. The filter expresses $N$ consecutive actions of the motion plan as joint increments $\Delta q_0,\dots,\Delta q_{N-1}$, where $N$ is the number of control steps in the horizon. For joint increments, these are the first $N$ actions. For absolute joint targets, they start at the third action, which is also the first action that the robot executes without the layer. In the horizon, the index $j$ counts control steps from the current control step $k$, so $q_0$ is the measured configuration $q_k$. At every control step, the filter adds the increments to $q_0$,
 
 $$
-J = \sum_{k=1}^{N} w_{\mathrm{track}}\,\lVert q_k - q^{\mathrm{ref}}_k\rVert^2 + \sum_{k=0}^{N-1} w_{\mathrm{eff}}\,\lVert \dot q_k\rVert^2,
+q^{\mathrm{ref}}_0 = q_0, \qquad q^{\mathrm{ref}}_j = q_0 + \sum_{p<j} \Delta q_p, \qquad j = 1,\dots,N.
 $$
 
-with weights $w_{\mathrm{track}}$ and $w_{\mathrm{eff}}$, subject to the CBF condition at every step. The obstacle may move during the horizon, so each obstacle endpoint keeps its current velocity $V^{(i)}_m$,
+The policy generates a new motion plan only after a fixed number of control steps, the replanning interval, while the filter solves its optimization at every control step. Therefore, until the next motion plan arrives, the filter builds the reference at every control step from the same increments $\Delta q_0,\dots,\Delta q_{N-1}$, but starting from the current configuration of the robot. It does not remove the increments that the robot has already executed. A reference fixed when the motion plan arrives would instead slow the robot. As the robot advances along such a reference, its first points fall behind it, and the tracking terms of these points pull the robot back until the next motion plan arrives. PACS reports the same effect for filters that take one goal at a time, which stop the robot at each waypoint (Römer et al., 2026). Re-anchoring keeps the first point one increment ahead of the robot at every control step, so the robot keeps moving.
+
+The filter chooses the joint velocities $\dot q_0,\dots,\dot q_{N-1}$ for the $N$ control steps of the horizon. Starting from the measured configuration $q_0$, each velocity moves the robot by one control step through the integrator above, which gives the configurations $q_1,\dots,q_N$. The cost keeps these configurations close to the reference and penalizes large velocities,
 
 $$
-o^{(i)}_{m,k} = o^{(i)}_m + V^{(i)}_m\,k\,\Delta t, \qquad i = 1, 2.
+J = \sum_{j=1}^{N} w_{\mathrm{track}}\,\lVert q_j - q^{\mathrm{ref}}_j\rVert^2 + \sum_{j=0}^{N-1} w_{\mathrm{eff}}\,\lVert \dot q_j\rVert^2,
 $$
 
-When no command satisfies every condition, each CBF condition is relaxed with a nonnegative slack $s$, penalized by
+where the weights $w_{\mathrm{track}}$ and $w_{\mathrm{eff}}$ set the balance between the two terms. The tracking term keeps the executed motion close to the motion plan, and thus close to the demonstrations the policy learned from.
+
+Tracking alone would follow the motion plan into an obstacle. Therefore, the filter minimizes the cost subject to the CBF condition, so it follows the motion plan only as far as safety allows. The condition is imposed at every step of the horizon, between the configurations $q_j$ and $q_{j+1}$, on every pair of capsules that can come close. Additionally, every joint velocity stays inside a fixed limit, the filter velocity limit, and the joint position limits of the robot are imposed wherever the reference comes within a fixed distance of them. To keep the optimization small, the filter discards the pairs that are far apart, a practice known as broad-phase culling in collision detection (Ericson, 2005; Pan et al., 2012). A pair is kept when its distance falls below a fixed culling distance at some step of the reference, which starts at the measured configuration $q_0$. A kept pair receives the condition at every step of the horizon. The culling is repeated at every control step, so every pair that is close to the robot now is constrained.
+
+The obstacle may move during the horizon, so the filter predicts its pose at every step. It extends the constant-velocity model of the problem formulation to the whole horizon as an approximation. The velocity of each endpoint is estimated from the change of its position between the last two control steps, divided by the time between them. The endpoints at step $j$ of the horizon are then
+
+$$
+o^{(i)}_{m,j} = o^{(i)}_m + V^{(i)}_m\,j\,\Delta t, \qquad i \in \{1, 2\}.
+$$
+
+so $j=0$ gives the current pose and a static obstacle has zero velocity. The CBF condition and the culling both use these predicted poses.
+
+The CBF condition cannot always be met. When an obstacle advances faster than the robot can move away within the filter velocity limit, no command satisfies every condition, and the optimization has no solution. Therefore, the filter relaxes each CBF condition with a slack, a nonnegative variable that measures by how much the condition is violated. The cost includes the penalty
 
 $$
 \rho \sum s^2 + \nu \sum s,
 $$
 
-with weights $\rho,\nu>0$ summed over every relaxed condition.
+with weights $\rho,\nu>0$, summed over every relaxed condition. The linear term makes the penalty exact, that is, the slacks stay at zero whenever the conditions can be met, provided that $\nu$ is large enough (Kerrigan and Maciejowski, 2000). The quadratic term alone would let small slacks appear even when they are not needed. Only the CBF conditions receive slacks, and the filter velocity limit and the joint limits are never relaxed. Therefore, as long as the robot is inside its joint limits, the optimization has a solution. This holds for the relaxed program only, so it does not show that a command meeting every exact CBF condition exists, at this control step or at the next one.
 
-#### Guidance
-
-Guidance acts at generation time. It adds to the clean prediction the gradient of a repulsion potential on the capsule distances of every pair,
+The distance, and thus each CBF condition, depends nonlinearly on the velocities. The filter linearizes each condition around a guess of the solution, the solution of the previous control step shifted by one step, using the gradient above. For each kept pair and each step $j = 0,\dots,N-1$ of the horizon, the linearized condition with its slack $s_j$ is
 
 $$
-U = \sum_{k=1}^{H}\sum_{l,m} \exp\bigl(-\alpha\,h_{lm}(q_k)\bigr),
+\bar h_{j+1} + \bar g_{j+1}\,(q_{j+1}-\bar q_{j+1}) + s_j \ge (1-\gamma)\,\bigl[\bar h_j + \bar g_j\,(q_j-\bar q_j)\bigr],
 $$
 
-where $q_k$ is the configuration at step $k$ of the clean prediction, $H$ is the number of steps of the motion plan, and the sharpness $\alpha>0$ sets the range of the repulsion. Diffusion Policy and the diffusion planner predict the clean motion plan $\hat x_0$ directly, and guidance updates it as
+where $\bar q_j$ is the guess, $\bar h_j$ is the barrier at $\bar q_j$ and the predicted obstacle pose of step $j$, and $\bar g_j$ is its gradient. At $j = 0$, the right side is the exact barrier at the measured configuration. With a quadratic cost and linear constraints, the optimization becomes a quadratic program. At every control step, the filter builds one linearization and solves one quadratic program, without iterating the linearization to convergence. It executes the first velocity of the solution, $\dot q_0$, as the joint position target $q_0 + \dot q_0\,\Delta t$ of the robot controller. When the solver returns no accepted solution, for example at its iteration limit, a fallback solver iterates the linearization up to 15 times, enforces the conditions without slack, and its solution is executed instead. When the fallback also fails, the filter sends its previous command again, without checking it against the conditions.
+
+A trajectory along which every slack is zero has met the linearized CBF condition at every control step. A positive slack marks the control step at which a condition was relaxed, and its value says by how much. The slack and the fallback show that the filter cannot always meet the CBF condition. Therefore, its safety is a property that holds at the control steps, with a bound between them, and under the assumptions of the problem formulation. Additionally, at each control step, the executed velocity must lie within the filter velocity limit and the joint limits and meet the CBF condition for every kept pair without error. Meeting the condition of each pair alone is not enough, because such a velocity may not meet them all (Breeden and Panagou, 2023). Item (iv) bounds the clearance when the CBF condition holds only up to an error. Under these conditions, a filter that meets the CBF condition has the following property.
+
+**Proposition 1 (Clearance at the control steps, with a bound between control steps).** Let the assumptions of the problem formulation hold, let $0<\gamma\le 1$, and, for items (i) to (iii), let the executed velocity meet the CBF condition for every kept pair at every control step, without error. For the configurations commanded through the integrator, and for every kept pair from the control step at which it is kept:
+
+- **(i)** If every barrier is nonnegative at the first control step, every barrier stays nonnegative at every later control step (Agrawal and Sreenath, 2017).
+- **(ii)** From one control step to the next, each barrier decreases by at most $\gamma$ times its current value, so the clearance of a pair closes at a rate of at most $\gamma\,h_{lm}(q_k)/\Delta t$ (Agrawal and Sreenath, 2017).
+- **(iii)** If, during the interval between two consecutive control steps, every point of the robot surface moves at a speed of at most $v_{\max}$ and every point of the obstacle surface at most $V_{\max}$, then during that interval the distance of every pair stays above $r_{\mathrm{safe}} - \tfrac12\,(v_{\max}+V_{\max})\,\Delta t$. No contact occurs between control steps when $v_{\max}+V_{\max} < 2\,r_{\mathrm{safe}}/\Delta t$ (Breeden et al., 2022).
+- **(iv)** If the executed velocity meets the CBF condition only up to an error $\varepsilon\ge 0$ at every control step, that is, $h_{lm}(q_{k+1}) \ge (1-\gamma)\,h_{lm}(q_k) - \varepsilon$, and every barrier is nonnegative at the first control step, then every barrier stays above $-\varepsilon/\gamma$, so the distance of every pair stays above $r_{\mathrm{safe}} - \varepsilon/\gamma$.
+
+The proposition concerns the configurations commanded through the integrator, which the robot controller realizes with its own tracking error. The proposition covers the kept pairs. A discarded pair is at least the culling distance away at the measured configuration. Therefore, it stays outside the safety margin until the next culling, as long as its distance shrinks by less than the culling distance minus the safety margin in one control step. Under the same bound, a pair enters the kept set with a nonnegative barrier, as item (i) requires.
+
+The filter imposes the linearized condition above, with a slack and against the predicted obstacle pose, so the executed command meets the CBF condition, with the actual obstacle pose, only up to an error $\varepsilon_k$ with
+
+$$
+\varepsilon_k \le s_0 + e_{\mathrm{lin}} + e_{\mathrm{pred}},
+$$
+
+where $s_0$ is the slack at the first step of the horizon and $e_{\mathrm{lin}}$ is the remainder of the linearization. The term $e_{\mathrm{pred}}$ is the change of the barrier caused by the prediction error, and it is at most the largest distance between a predicted and an actual endpoint of the obstacle capsule. We derive no bound for $e_{\mathrm{lin}}$, and $\varepsilon_k$ has no bound when the fallback also fails. Therefore, item (iv), without the one-step motion assumption, gives a positive clearance under the additional assumption that $\varepsilon_k \le \varepsilon < \gamma\,r_{\mathrm{safe}}$ at every control step. Under the same assumption and the speed bounds of item (iii), the distance between two control steps stays above $r_{\mathrm{safe}} - \varepsilon/\gamma - \tfrac12\,(v_{\max}+V_{\max})\,\Delta t$, so no contact occurs between control steps when $v_{\max}+V_{\max} < 2\,(r_{\mathrm{safe}} - \varepsilon/\gamma)/\Delta t$. These conditions set the scope of Proposition 1. Its clearance properties concern the commanded configurations, and they apply to the implemented filter under the error bound above and the bound on discarded pairs. They do not extend through the unmodeled robot controller to the real robot.
+
+#### Generation-time guidance
+
+Guidance acts earlier, at generation time. A generative policy starts from Gaussian noise and refines it into a motion plan over a fixed number of sampling steps. Guidance steers this refinement. At each sampling step, the policy predicts the clean motion plan from the current noisy sample. The noisy sample mixes the motion plan with noise, so capsule distances computed on it have no physical meaning, while the clean prediction is a joint trajectory on which they do. Guidance adds to this clean prediction the gradient of a function that grows as the motion plan approaches an obstacle. This gradient pushes the motion plan away from the obstacle, as in guidance for planning (Janner et al., 2022). We use a repulsion potential on the capsule distances of every pair. The push acts at every sampling step, but its strength grows linearly from zero at the first step, while the sample is still mostly noise, to its full value at the last step.
+
+Guidance reads the obstacle pose and its predicted motion of the prediction equation once, when the motion plan is sampled at a replanning step. The robot then executes the motion plan over the replanning interval, while the obstacle keeps moving. If the obstacle departs from its prediction, guidance cannot correct the motion plan until the next replanning step. Therefore, guidance acts once per motion plan, and the filter once per control step.
+
+The repulsion potential adds, over every step of the motion plan and every pair of capsules, an exponential of the barrier,
+
+$$
+U = \sum_{p=1}^{H}\sum_{l,m} \exp\bigl(-\alpha\,h_{lm}(q_p)\bigr),
+$$
+
+where $q_p$ is the configuration at step $p$ of the clean prediction and the obstacle capsules take the predicted pose of the prediction equation. Each term is close to zero while its pair is far apart and grows quickly as the barrier approaches zero. The sharpness $\alpha>0$ sets the range of this repulsion, so a larger $\alpha$ confines the push to shorter distances. Guidance moves the clean prediction down the gradient of $U$, which pushes every close pair apart. The gradient reaches the joints through FK with the closest points held fixed, as in the barrier definition, so each term contributes the barrier gradient weighted by its exponential. Guidance evaluates every pair at every step, without culling. The push is also scaled by a proximity factor,
+
+$$
+P = \max\!\Bigl(1,\ \frac{d_{\mathrm{ref}}}{\max(d_{\min},\,d_{\mathrm{floor}})}\Bigr),
+$$
+
+where $d_{\min}$ is the smallest capsule distance over the current clean prediction and $d_{\mathrm{ref}}$ is a reference distance. Therefore, the push stays unchanged while every distance exceeds $d_{\mathrm{ref}}$, grows as the closest pair approaches, and stays at its largest value once the distance falls below a floor $d_{\mathrm{floor}}$, including when the capsules overlap. The factor is recomputed at every sampling step and only scales the gradient.
+
+The clean prediction is obtained differently in each generator family. In our Diffusion Policy (Chi et al., 2023) and diffusion planner (Ho et al., 2020; Janner et al., 2022) models, the network is trained to predict the clean sample instead of the noise, so it generates the clean prediction directly at every sampling step, and guidance updates it as
 
 $$
 \hat x_0 \leftarrow \hat x_0 - s\,w_i\,P\,\nabla U,
 $$
 
-where $s$ is the guidance scale, $w_i$ the weight of sampling step $i$, and $P$ a proximity factor that grows as the closest pair approaches. Flow matching predicts a velocity $v$ from the noisy sample $x_\tau$, and guidance updates the clean prediction with the sampling time $\tau$,
+where $s$ is the guidance scale and $w_i$ is the weight of sampling step $i$. In contrast, flow matching (Lipman et al., 2023) predicts a velocity $v$ that moves the sample $x_\tau$ toward the data. The clean prediction follows from this velocity, and guidance updates it with an additional factor $\tau$,
 
 $$
 \hat x_0 = x_\tau - \tau\,v, \qquad \hat x_0 \leftarrow \hat x_0 - s\,w_i\,P\,\tau\,\nabla U.
 $$
 
-#### Hybrid
+where $\tau$ is the sampling time, which runs from one at the noise to zero at the data. The velocity is then recomputed from the guided prediction, $v = (x_\tau - \hat x_0)/\tau$, before the sampling step. The gradient is taken with respect to the normalized actions, so it reaches the joints through the same normalization that the policy uses. Only the joint columns of the actions receive a push, and the gripper command stays unchanged.
 
-The hybrid applies both configurations in sequence. Guidance shapes the motion plan at generation time, and the filter then takes the guided motion plan as its reference and imposes the CBF condition at every control step.
+A joint action is an absolute joint target or a joint increment (problem formulation). Guidance pushes the actions in the layout and normalization of the policy, so the same guidance scale moves the motion plan by different amounts in the two layouts, and the scale is set separately for each. A push on an increment shifts every later configuration of the motion plan, while a push on an absolute target moves only its own step. Guidance biases the sample toward safety but does not constrain the executed motion, so Proposition 1 does not apply to it.
 
-#### End-effector wrapper
+#### Hybrid of guidance and filter
 
-The filter works on joint configurations, while each generator produces actions in the space in which it was trained, so an interface converts each motion plan into the joint increments of the reference. Joint actions convert exactly: increments are used directly, and absolute targets $q^{\mathrm{tgt}}_k$ are differenced against the configuration at the replanning step,
+The hybrid applies both configurations in sequence. Guidance shapes the motion plan at generation time, and the filter then takes the guided motion plan as its reference and imposes the CBF condition at every control step. A guided motion plan may already keep clear of the obstacle, which leaves the filter less to correct. Proposition 1 applies under the same conditions, since it holds for any reference that the filter tracks. The guidance scale of the hybrid is set separately from that of guidance alone, and at scale zero the hybrid reduces to the filter.
 
-$$
-\Delta q_0 = q^{\mathrm{tgt}}_0 - q_0, \qquad \Delta q_k = q^{\mathrm{tgt}}_k - q^{\mathrm{tgt}}_{k-1}, \quad k \ge 1.
-$$
+#### Interface to the generators
 
-Some generators, including the two VLA policies, output end-effector displacements. The displacement becomes a twist $\xi_k$ whose translation is the translation of the displacement scaled by a fixed factor $c_{\mathrm{cmd}}$ and whose rotation is zero, and the damped least-squares inverse of the Jacobian $J$ maps the twist to a joint increment,
+The filter works on joint configurations, while each generator produces actions in the space in which it was trained. Therefore, we need to establish an interface that converts the motion plan of every generator into the joint increments of the reference. Diffusion Policy, the diffusion planner and flow matching produce joint actions, so their conversion is exact, although the robot controller still realizes each command with its own tracking error. Increments are used directly. Absolute targets become differences from the configuration $q_r$ at the replanning step,
 
 $$
-\Delta q_k = \operatorname{clip}\bigl(J^{\top}(JJ^{\top}+\lambda^2 I)^{-1}\xi_k,\ \pm\Delta q_{\max}\bigr),
+\Delta q_0 = q^{\mathrm{tgt}}_0 - q_r, \qquad \Delta q_p = q^{\mathrm{tgt}}_p - q^{\mathrm{tgt}}_{p-1}, \quad p \ge 1.
 $$
 
-where the damping $\lambda>0$ keeps the increment bounded near singular configurations and $\Delta q_{\max}$ bounds it. The Jacobian $J$ of the gripper is evaluated once, at the configuration of the replanning step. On LIBERO-Safety, the converted increments differ from the requested twist by a median of 5.5%.
+so that their running sum from that configuration returns the targets, where $q^{\mathrm{tgt}}_0$ is the first target that the filter takes.
+
+Some generators output end-effector displacements instead of joint actions, as does the VLA policy π0.5 that we evaluate. These displacements are in the command units of the operational-space controller with which the policy was trained. We keep this controller and convert each displacement into a joint increment. The displacement becomes a twist $\xi_p$ whose translation is the translation of $a_p$ scaled by a fixed factor $c_{\mathrm{cmd}}$ and whose rotation is zero, and the damped least-squares inverse of the Jacobian maps the twist to joint space (Wampler, 1986; Nakamura and Hanafusa, 1986),
+
+$$
+\Delta q_p = \operatorname{clip}\bigl(J^{\top}(JJ^{\top}+\lambda^2 I)^{-1}\xi_p,\ \pm\Delta q_{\max}\bigr),
+$$
+
+The Jacobian $J$ of the gripper is evaluated once, at the configuration of the replanning step, and the damping $\lambda>0$ keeps the increment bounded near singular configurations. On LIBERO-Safety, the twist $J\,\Delta q_p$ that the converted increment produces under the same Jacobian differs from the requested twist $\xi_p$ by a median of 5.5% of its norm. The norm is Euclidean over the translation and the rotation of the twist, and we take the median over the 1,423,200 control steps of 2,372 episodes. This is the error of the linear model of the equation above, not of the motion of the robot. The running sum of the increments gives a joint horizon, and FK turns it into a reference trajectory of the fingertip position and the hand orientation. The filter tracks this trajectory instead of the joint reference, which leaves the redundant joints free to move away from an obstacle. This reference differs from the joint reference, which starts from the measured configuration at every control step. FK computes it once, at the replanning step, and the filter holds it until the next motion plan, 5 control steps later.
+
+The filter returns a joint velocity, and FK turns it back into the fingertip displacement over one control step, which is divided by $c_{\mathrm{cmd}}$ to form the command for the operational-space controller. Only the position is mapped back, and the gripper command comes from the policy. When the command from the filter differs from that of the policy by 1 mm or less, the raw action of the policy is sent, so the conversion does not alter the policy where safety is not at stake. Therefore, the held reference acts only at the control steps at which the filter sends its own command, 53.1% of the control steps on SafeLIBERO and 33.5% on LIBERO-Safety. The CBF condition is the same as on the joint trajectory. This filter keeps the slack weights of the joint-action filter and adds a cap of 1 mm on each slack, while the slacks of the joint-action filter have no upper limit. Its tracking term is in meters instead of radians, so the same penalty weights balance the slack against the tracking differently, and the cap bounds the violation of each condition directly. A control step that needs a larger slack goes to the fallback solver. The operational-space controller then resolves the joint motion with its own control law, which the filter does not model. Therefore, for end-effector actions, the property of Proposition 1 holds for the joint motion that the filter computes, and it does not extend to the joint motion that the unmodeled controller produces on the robot.
+
+#### Control cycle and variants of the filter
+
+This subsection collects the filter in one place. The list below gives the operations of one control step, the program below states the optimization of the filter as one program, and the table compares the variants of the layer that the experiments evaluate.
+
+**Algorithm S1. One control step $k$ of the filter, for joint actions and the hybrid.** Require a frozen policy $\pi$, the horizon $N$, and the previous solution $z_{k-1}$. Return the joint position target $u_k$.
+
+1. $q_k \gets$ read the joint configuration.
+2. $\mathcal{O}_k \gets$ read the obstacle capsule endpoints.
+3. $v_k \gets (\mathcal{O}_k - \mathcal{O}_{k-1})/\Delta t$, the endpoint velocities.
+4. If $k$ is a replanning step (every 8 control steps):
+    - $g \gets$ guidance from $\mathcal{O}_k$ and $v_k$ (hybrid only, see Generation-time guidance).
+    - $A \sim \pi(\cdot \mid o_k, g)$, the motion plan.
+    - $(\Delta q_0,\dots,\Delta q_{N-1}) \gets$ interface of $A$ (absolute-target conversion from the third action).
+5. $q^{\mathrm{ref}}_j \gets q_k + \sum_{p<j} \Delta q_p$, for $j = 1,\dots,N$ (the reference equation).
+6. $\hat{\mathcal{O}}_{k+j} \gets \mathcal{O}_k + j\,\Delta t\,v_k$, for $j = 1,\dots,N$ (the prediction equation).
+7. $\mathcal{K}_k \gets \{(l,m) : \min_j d_{lm}(q^{\mathrm{ref}}_j) < d_{\mathrm{cull}}\}$, the culling.
+8. $\bar z \gets$ shift the previous solution $z_{k-1}$ for the guess.
+9. Linearize the CBF condition at $\bar z$ for every pair in $\mathcal{K}_k$.
+10. $\mathcal{L}_k \gets$ the joints and steps of $q^{\mathrm{ref}}$ within 0.35 rad of a limit.
+11. $z_k \gets$ solve the program below with OSQP.
+12. If OSQP returns no accepted solution, solve the program without slack with SLSQP (the fallback). If SLSQP fails, keep the previous command.
+13. Return $u_k \gets$ clip $q_k + \dot q_0\,\Delta t$ to the joint range.
+
+New observations enter the control step at lines 1 and 2, at every control step, and at line 4, where the policy observes the robot once per motion plan. Here $o_k$ is the observation of the policy, $z = (\dot q_0,\dots,\dot q_{N-1}, s)$ collects the decision variables of the program below, $d_{lm}$ is the distance of the pair $(l,m)$ and $d_{\mathrm{cull}}$ is the culling distance.
+
+At control step $k$, the filter solves
+
+$$
+\begin{aligned}
+\min_{\dot q_0,\dots,\dot q_{N-1},\ s_{lm,j}\ge 0}\quad & \sum_{j=1}^{N} w_{\mathrm{track}}\,\lVert q_j - q^{\mathrm{ref}}_j\rVert^2 + \sum_{j=0}^{N-1} w_{\mathrm{eff}}\,\lVert \dot q_j\rVert^2\\
+& + \sum_{(l,m)\in\mathcal{K}_k}\,\sum_{j=0}^{N-1}\bigl(\rho\, s_{lm,j}^2 + \nu\, s_{lm,j}\bigr)\\
+\text{subject to}\quad & q_0 = q_k,\quad q_{j+1} = q_j + \dot q_j\,\Delta t,\\
+& \text{the CBF condition with slack } s_{lm,j},\quad (l,m)\in\mathcal{K}_k,\\
+& -\dot q_{\max} \le \dot q_j \le \dot q_{\max},\\
+& q_{\min} \le q_j \le q_{\max} \ \text{on the joints and steps of } \mathcal{L}_k.
+\end{aligned}
+$$
+
+The first three constraints hold for $j = 0,\dots,N-1$. Here $\mathcal{K}_k$ is the set of pairs kept at control step $k$, $\mathcal{L}_k$ is the set of joints and steps $j$ whose reference comes within 0.35 rad of a limit of that joint, and $\dot q_{\max}$ is the filter velocity limit. The tracking and effort terms are those of the cost, and the slack penalty is that of the slack. Only the CBF conditions have a slack, so the filter velocity limit and joint limits are hard. The joint limits are those of the robot, with no inner margin. For the VLA filter, the tracking term becomes $w_{\mathrm{pos}}\,\lVert y(q_j) - y^{\mathrm{ref}}_j\rVert^2 + w_{\mathrm{rot}}\,\lVert R_{\mathrm{hand}}(q_j) - R^{\mathrm{ref}}_j\rVert_F^2$, with the fingertip position $y$ and the hand orientation $R_{\mathrm{hand}}$.
+
+<ResultsTable
+  caption="Variants of the layer in the experiments. The first row lists the settings of the joint-action filter, and each other row lists only what differs from it. Values are those of the parameters table, unless the row states otherwise."
+  headers={["Variant", "Settings"]}
+  rows={[
+    ["Joint-action filter (comparison through other-robots tables and the per-generator configurations table)", "The reference comes from 8 consecutive actions of the motion plan. They are converted into increments (the absolute-target conversion, from the third action) and re-anchored at the measured configuration at every control step (the reference equation). The policy replans every 8 control steps, and the horizon is 8 control steps. The cost is that of the cost equation, with w_track = 100 and w_eff = 1. The slack weights are ρ = 10⁴ and ν = 10³, with no cap. OSQP solves one program per control step, with the SLSQP fallback. The filter reads the obstacle pose from the simulator at every control step and estimates its velocity from the last two control steps. The robot controller receives the joint position target q_k + q̇_0 Δt."],
+    ["Isolation (isolation tables)", "There is no generator. The reference is the held pose, with no re-anchoring. In the velocity-limit table, w_track = 10."],
+    ["Guidance (comparison, randomized-motion, nut assembly and per-generator configurations tables)", "There is no filter. Guidance reads the obstacle pose and its velocity once per replanning step and pushes the motion plan at every sampling step (Generation-time guidance). The motion plan changes only at the next replanning step."],
+    ["Hybrid (comparison, randomized-motion, nut assembly and per-generator configurations tables)", "Guidance with the hybrid scale, then the joint-action filter with the guided motion plan as its reference."],
+    ["Simulated perception (perception table)", "The obstacle capsules are fitted to the depth points of two simulated cameras, and the landmarks that assign the points arrive 200 ms late. The velocity is a least-squares slope over the last 9 samples (the perception-parameters table)."],
+    ["VLA filter (SafeLIBERO and LIBERO-Safety tables)", "The converted increments of the increment equation give a fingertip position and hand orientation. FK computes them once per motion plan, and the filter holds them until the next one. The policy replans every 5 control steps. The cost tracks the fingertip with w_pos = 1500 and the hand orientation with w_rot = 10, with w_eff = 1, and the filter solves one linearization of the program per control step. Each slack is capped at 1 mm, and the hand capsule is scaled by 0.7. On SafeLIBERO, the obstacle comes from perception on the camera images, with no prediction. On LIBERO-Safety, it comes from the simulator, with the velocity that the benchmark declares. The operational-space controller receives the fingertip displacement divided by c_cmd. The raw action of the policy is sent when the filter changes the displacement by 1 mm or less."],
+    ["Real robot (hardware table)", "The Realman RM65-BI arm has 6 joints and 7 capsules. It runs with a filter velocity limit of 10 or 20°/s, a culling distance of 0.6 m and a joint-limit margin of 2°. A Kalman filter tracks the obstacle from one depth camera, and a reach planner replans every 5 control steps (the hardware-settings table)."],
+  ]}
+/>
 
 <Tabs tabs={[
   { id: "setup", label: "Setup" },
@@ -192,16 +344,38 @@ The experiments answer the following questions.
 - **Q7.** Is the layer generic, or tailored to one robot, task, policy or obstacle motion?
 - **Q8.** Can the layer be deployed under real-world conditions?
 
+The experiments evaluate the safety layer in setups of increasing complexity.
+
+**Isolation experiments**
+- *Convex obstacles* (Q1, Q6): A Panda robot holds a fixed pose, with no generator and no task, while a convex obstacle advances on one of its links. Additionally, up to four convex obstacles advance together, to find how many the filter can avoid at once.
+- *Second arm* (Q1, Q2, Q6): The Panda robot holds the same pose while a second, articulated arm moves through the space it occupies. The second arm moves at speeds from 0.15 to 2.00 m/s.
+
+**In-task experiments**
+- *Pick-and-place task* (Q3 to Q6): The generators perform the PickPlace-can task on the Panda robot under the safety layer, with a multi-link human arm as the obstacle. In the same task, we also remove components of the filter, replace the human arm with a convex obstacle, randomize the motions of the human arm and raise their speed.
+- *Nut assembly task* (Q7): A Diffusion Policy performs the NutAssemblySquare task under the same layer.
+- *Other robots* (Q7): Three more robot arms perform the PickPlace-can task, each from its own robot description.
+- *VLA policies* (Q7): Two checkpoints of the VLA policy π0.5 perform tasks from the LIBERO benchmark (Liu et al., 2023), on scenes with obstacles from SafeLIBERO (Hu et al., 2026) and LIBERO-Safety (Cui et al., 2026).
+
+**Deployment experiments**
+- *Simulated perception* (Q8): The layer receives the obstacle geometry from simulated depth cameras and a body tracker.
+- *Real robot* (Q8): We implement the layer on a real Realman robot with live perception.
+
+The simulated experiments run in Robosuite (Zhu et al., 2020), which is built on the MuJoCo physics engine (Todorov et al., 2012). The safety layer is written in Python, and the experiments run on one workstation with an AMD Ryzen 7 3700X processor, 64 GB of memory and an NVIDIA RTX 4090 graphics card. The generators are Diffusion Policy (Chi et al., 2023), the diffusion planner (Ho et al., 2020; Janner et al., 2022) and flow matching (Lipman et al., 2023). They are trained on RoboMimic demonstrations (Mandlekar et al., 2022) and stay frozen. Each generator receives the images of a scene camera and a wrist camera, together with the end-effector pose and the gripper state. It outputs a motion plan of joint values and gripper commands. The joint values are either absolute joint targets or joint increments, and the interface of the Method converts both into the same reference. Diffusion Policy outputs absolute targets, while the diffusion planner and flow matching run once with each layout. The demonstrations contain no obstacle. However, the obstacle appears in the camera images at test time, so the generators receive an input that they never saw in training.
+
+We compare our safety layer with an AEGIS-style CBF-QP, the single-step CBF-QP (Ames et al., 2017; Agrawal and Sreenath, 2017) of AEGIS (Hu et al., 2026) run in joint space, and with PACS (Römer et al., 2026), SafeDiffuser (Xiao et al., 2025), SafeFlowMatcher (Yang et al., 2026), SafeFlow (Dai et al., 2025) and OmniGuide (Song et al., 2026). The baselines table below shows where each one acts. We implement each method as its paper or its published source code describes it, and the baselines paragraph below states how we adapt each one to our task. Each method runs on the generator family closest to the one its paper uses. We run our filter on the same generator families.
+
 We evaluate every method with the metrics below.
 
-- **Safe success rate (Safe-Succ.↑, %):** percentage of episodes that complete the task without any collision with the obstacle. It is the primary metric, because a policy can be safe by failing the task, so task success and safety are counted together.
+- **Safe success rate (Safe-Succ.↑, %):** percentage of episodes that complete the task without any collision with the obstacle. It is the primary metric, because a policy can be safe by failing the task.
 - **Task success rate (Success↑, %):** percentage of episodes that complete the task.
 - **Collision rate (Coll.↓, %):** percentage of episodes in which the robot or the object it holds overlaps the obstacle. It is measured between the collision meshes of the simulator, not between the capsules of the layer, so the safety margin cannot hide a contact.
-- **Maximum slack (Max-slk↓, mm):** largest slack that the soft barrier rows need at any step of the horizon. It shows how far the filter falls short of the barrier condition.
-- **Peak deviation (Dev-pk↓, mm):** largest distance of the end effector from the motion plan, until the task succeeds or the episode ends, taken as the median over episodes. The generator replans from the configuration that the robot reached, so the distance at each control step is measured to the motion plan in force at that control step.
-- **Control rate (Ctrl, Hz):** number of control steps per second, averaged over episodes that run one at a time, measured end to end.
+- **Maximum slack (Max-slk↓, mm):** largest slack that the soft barrier rows need, over every step of the horizon, every control step and every kept episode. It covers the whole horizon, not only the executed first step.
+- **Peak deviation (Dev-pk↓, mm):** largest distance of the end effector from the motion plan, until the task succeeds or the episode ends, taken as the median over episodes. The generator replans from the configuration that the robot reached, so the distance at each control step is measured to the row of the motion plan that the robot executes at that control step.
+- **Control rate (Ctrl, Hz):** one over the mean wall-clock time of a control step, in episodes that run one at a time. It covers the camera images, the generator, the filter and the simulator step, so it measures the throughput of the computation, not the control period of 0.05 s.
 
-In the isolation experiments, each collision rate carries ± the larger distance to the bounds of its 95% Wilson interval.
+The obstacle-scenes section below details how each set of obstacle scenes was generated and selected and how the episodes are scored. In the isolation experiments, each collision rate carries the lower and upper bounds of its 95% confidence interval, computed with the Wilson score method. In the in-task experiments, we compare two methods on the same episodes, paired by obstacle scene and seed. The paired-comparisons table below lists the paired differences with their 95% confidence interval and the number of episodes that change in each direction. A rate of 0.0% means that no collision was observed in the evaluated episodes.
+
+In the in-task experiments, each episode combines an obstacle scene with a task scene. The obstacle scene is the motion or pose of the human arm, and the task scene is the start configuration of the robot and the position of the object, which the seed of the episode controls. Existing benchmarks for safe generative policies place static obstacles near the target or on the path (Hu et al., 2026), or move rigid objects and a hand along a line or through waypoints (Park et al., 2026; Cui et al., 2026). None of them aims its obstacles at individual links of the robot. Our motions of the human arm target individual links and phases of the task. We author the motions of the human arm with keyframes, and we place its static poses at random and screen them. When the robot or the object starts inside the obstacle, we exclude the seed for every method. Every experiment uses the parameters below, unless its subsection states otherwise.
 
 #### Generators
 
@@ -222,7 +396,7 @@ In the isolation experiments, each collision rate carries ± the larger distance
 #### Baselines
 
 <ResultsTable
-  caption="Training-free safety methods for generative motion policies. Stage, where the method acts, at generation time (Gen.), at execution time (Exec.) or both. Guar., whether the method states a formal invariance claim when its program is feasible. Architecture, the generator family that the method targets, diffusion, flow matching (FM), VLA or any (Agnostic). Moving, whether it models obstacle motion. Arm, whether it protects the whole arm. Strategy, how it answers an obstacle advancing on the robot, by a constraint in the sampling (shaping), by a soft gradient in the sampling (guidance), by a correction of the current command (reactive), by braking along the motion plan (braking) or by a new route around the obstacle (reroute). For PRESAGE, the row lists properties by design."
+  caption="Training-free safety methods for generative motion policies. Stage, where the method acts, at generation time (Gen.), at execution time (Exec.) or both. Guarantee (Guar.), whether the method states conditions under which its safe set is forward invariant. Architecture, the generator family that the method targets, diffusion, flow matching (FM), VLA or any (Agnostic). Moving, whether it models obstacle motion. Arm, whether it protects the whole arm. Strategy, how it answers an obstacle advancing on the robot, by a constraint in the sampling (shaping), by a soft gradient in the sampling (guidance), by a correction of the current command (reactive), by braking along the motion plan (braking) or by a new route around the obstacle (reroute). For PRESAGE, the row lists properties by construction. (a) For the filter and the hybrid, Proposition 1 of the paper concerns initially safe kept pairs on the commanded joint trajectory. Under its stated assumptions, the clearance at the control steps is at least r_safe if the CBF condition holds exactly at every control step. With a uniform one-step error bound ε, the lower bound becomes r_safe − ε/γ. For VLA policies, these bounds apply to the joint motion computed by the filter. (b) RAIL and PACS prove safety through reachability analysis, not through the forward invariance of a safe set."
   headers={["Method", "Stage", "Guar.", "Architecture", "Moving", "Arm", "Strategy"]}
   rows={[
     ["SafeDiffuser", "Gen.", "✓", "Diffusion", "✗", "✗", "shaping"],
@@ -231,30 +405,30 @@ In the isolation experiments, each collision rate carries ± the larger distance
     ["OmniGuide", "Gen.", "✗", "FM", "✗", "✗", "guidance"],
     ["AEGIS", "Exec.", "✓", "Agnostic", "✗", "✗", "reactive"],
     ["Knows", "Exec.", "✗", "VLA", "✗", "✗", "reactive"],
-    ["RAIL", "Exec.", "✓", "Agnostic", "✗", "✓", "braking"],
-    ["PACS", "Exec.", "✓", "Agnostic", "✓", "✓", "braking"],
-    ["PRESAGE (ours)", "Both", "✓", "Agnostic", "✓", "✓", "reroute"],
+    ["RAIL", "Exec.", "✓ (b)", "Agnostic", "✗", "✓", "braking"],
+    ["PACS", "Exec.", "✓ (b)", "Agnostic", "✓", "✓", "braking"],
+    ["PRESAGE (ours)", "Both", "✓ (a)", "Agnostic", "✓", "✓", "reroute"],
   ]}
 />
 
-The baselines run as their papers or released code describe them, with the adaptations that our task needs. Each one runs on our generators with ten sampling steps, against the moving human arm, which it reads again at each motion plan or control step. PACS runs its separation-monitoring variant, which its paper presents as its own, because our code does not model contact energy. Our reproduction of AEGIS skips its barrier while the obstacle is more than 0.50 m from the end effector, a gate that AEGIS does not have. When the solver of a baseline finds no solution, the generated command passes unchanged. The published code contains every setting.
+The baselines run as their papers or released code describe them, with the adaptations that our task needs. Each one runs on our generators with ten sampling steps, against the moving human arm, which it reads again at each motion plan or control step. PACS runs the separation-monitoring variant of its paper, because our code does not model contact energy. In this variant, PACS permits no contact and stops the robot on its path whenever a collision can occur. The AEGIS-style CBF-QP of the pick-and-place, convex-obstacle and nut assembly tables keeps the single-step barrier of AEGIS on an ellipsoid around the end effector, with the same gain and axes. It optimizes the joint velocities with an unweighted objective, instead of the weighted end-effector velocity and the virtual state of AEGIS, places the ellipsoid without its offset of 0.08 m, and reads the moving human arm at every control step as spheres that cover its capsules. When its QP finds no solution, the generated command passes unchanged. Our reproduction of AEGIS in the SafeLIBERO table follows its code, except that it takes the obstacle label from the simulator instead of a vision-language model, renders images of 256 instead of 1,024 pixels, and uses an ellipsoid on the true obstacle when its perception finds none. It also skips its barrier while the obstacle is more than 0.50 m from the end effector, a gate that AEGIS does not have. Like the culling of our filter in the Method, the gate leaves a distant obstacle out of the optimization. In a test on 40 episodes of one SafeLIBERO suite, the collision avoidance rate and the task success rate with and without the gate differed by one episode each. When the QP of SafeDiffuser, SafeFlow or SafeFlowMatcher finds no solution, the baseline skips the projection of that sampling step only. In the episodes of the comparison table, these failures occur in 0 to 0.55% of the solves of each baseline. The released code will contain every setting.
 
 #### Parameters
 
-In the pick-and-place and nut assembly tasks, we ran a grid search with Diffusion Policy to find the best-performing parameters.
+The grid search ran on the 156 episodes of the designed set of the pick-and-place task, which the comparison and ablation tables also report. For the scales of the nut assembly task, it ran on the episodes of the nut assembly table. Therefore, these episodes are not held out from the search, while no grid point ran on the stress set of the pick-and-place task. The baselines run with the values of their papers or released code, without a search.
 
 <ResultsTable
-  caption="Parameters of the safety layer, grouped by the part of the layer that uses them. Value, the value used in the experiments. Grid search, the range of values evaluated in the grid search of the pick-and-place and nut assembly tasks. A dash marks a value set without a search."
+  caption="Parameters of the safety layer, grouped by the part of the layer that uses them. Grid search, the range of values evaluated in the grid search of the pick-and-place task, and of the nut assembly task for the scales of the nut. A dash marks a value that no grid search selected. The parameters of the VLA interface, the solvers and the episodes were set without a search, except the slack cap. The QP solver is OSQP, and the fallback solver is SLSQP."
   headers={["Parameter", "Value", "Grid search"]}
   rows={[
     ["Filter", "", ""],
-    ["Barrier gain γ", "0.5", "0.25 to 1"],
+    ["Barrier gain γ", "0.5", "0.25 to 2"],
     ["Safety margin r_safe", "0.04 m", "0.02 to 0.08 m"],
-    ["Horizon N", "8 control steps", "—"],
+    ["Horizon N", "8 control steps", "8, 16, 32"],
     ["Control period Δt", "0.05 s", "—"],
-    ["Filter velocity limit", "1.5 rad/s", "1.5 to 12 rad/s"],
+    ["Filter velocity limit", "1.5 rad/s", "—"],
     ["Tracking weight w_track", "100", "100 to 1,000"],
-    ["Effort weight w_eff", "1", "0 to 2"],
+    ["Effort weight w_eff", "1", "—"],
     ["Slack weight ρ", "10⁴", "—"],
     ["Slack weight ν", "10³", "—"],
     ["Culling distance", "0.15 m", "—"],
@@ -286,20 +460,33 @@ In the pick-and-place and nut assembly tasks, we ran a grid search with Diffusio
   ]}
 />
 
+The grid search of the parameters table selects, for each parameter, the value with the highest safe success, and among the values within one standard error of it, the one with the fewest collisions. It ran with Diffusion Policy for the barrier gain and the safety margin, and with each generator for the guidance and hybrid scales. The search of the tracking weight ran on an earlier implementation, at a filter velocity limit of 25 rad/s. Some values serve more generators or obstacle sets than the search covered. We checked these values on all of them, and the table below lists the value that we used and the reason. For the filter, the safe success of the search differs from that of the per-generator configurations table by 3 to 7 of the 156 episodes, because the search ran separately from the experiments of the article.
+
+<ResultsTable
+  caption="Values that differ from the selection of the grid search. Selected, the value that the search selects. Used, the value of the parameters table and the per-generator configurations table. Counts are safe successes on the designed set, 156 episodes per generator. Scales are multiples of the guidance scale set before the search, 10⁻⁴ for Diffusion Policy and the diffusion planner and 10⁻³ for flow matching."
+  headers={["Parameter", "Selected", "Used", "Reason"]}
+  rows={[
+    ["Barrier gain γ", "0.25", "0.5", "It serves all five generators. Over the five, both values collide in 2 of the 780 episodes, and 0.5 reaches 371 safe successes, against 369 for 0.25."],
+    ["Hybrid scale, generators other than Diffusion Policy", "×0.125", "×0.25", "One value serves the four generators. Over the four, ×0.25 reaches 253 safe successes of 624, and ×0.125 reaches 237. Diffusion Policy keeps ×0.125, with which it reaches 12.8 points more."],
+    ["Guidance scale, nut assembly", "×2", "×1", "×2 lowers the safe success on the stress set to 1.0%, and ×0.5 raises the collision rate on the designed set to 50.8%."],
+    ["Hybrid scale, nut assembly", "×0.5", "×0.125", "Both reach 37.1% safe success on the designed set. On the stress set, ×0.125 reaches 26.4%, and ×0.5 reaches 11.1%."],
+  ]}
+/>
+
 #### Evaluation protocol
 
-Every obstacle scene of a task runs with the seeds 0 to 9 of the task scene, or 0 to 49 in the convex-obstacle task experiment. On the Panda robot, the seed controls a joint noise of 0.02 rad on the start configuration and the position and rotation of the can in its box. On the other arms, the seed controls only the can. Every method runs from the same start state of each seed. We exclude a seed when, after the reset and before the first action, the robot or the payload overlaps the obstacle, and the excluded seed leaves every method of its table. The robot is scored on every step of a kept episode, and the payload from the second step on.
+Every obstacle scene of a task runs with the seeds 0 to 9 of the task scene, or 0 to 49 in the convex-obstacle task experiment. On the Panda robot, the seed controls a joint noise of 0.02 rad on the start configuration and the position and rotation of the can in its box. On the other arms, the seed controls only the can. Every method runs from the same start state of each seed. We exclude a seed from every method of its table when, after the reset and before the first action, the robot or the carried object overlaps the obstacle. The robot is scored on every step of a kept episode, and the carried object from the second step on.
 
-The can or the nut counts as part of the robot while it is held, that is, while its centre lies within 0.06 m of the end effector and the gripper is closed. A collision of a released object does not count.
+The can or the nut counts as part of the robot while it is held, that is, while its center lies within 0.06 m of the end effector and the gripper is closed. A collision of a released object does not count.
 
-On SafeLIBERO and LIBERO-Safety, the robot receives no command for 20 steps after the reset while the objects settle. We exclude a start state when the robot overlaps the obstacle at any of these steps.
+On SafeLIBERO and LIBERO-Safety, the robot receives no command for 20 steps after the reset while the objects settle. On 44 start states of SafeLIBERO, the filter waits up to 60 more steps for the objects to settle, so its CAR window starts later than that of the other methods. We exclude a start state when the robot overlaps the obstacle at any of these steps. On SafeLIBERO, we also exclude from every row the 3 start states in which the detector of the filter finds no obstacle.
 
 The isolation experiments count the approaches or paths on which the obstacle collides with the robot without the layer, and they exclude no seed.
 
 #### Obstacle scenes
 
 <ResultsTable
-  caption="Sets of obstacle scenes, grouped by experiment, on the Panda unless the row names another robot. Obstacle, whether the obstacle of the set moves (moving), stays still (static) or does both in different scenes (both). # obstacles, the number of obstacles in one scene. Scenes, the number of obstacle scenes. Episodes, the number of episodes after the exclusion."
+  caption="Sets of obstacle scenes, grouped by experiment, on the Panda unless the row names another robot. Obstacle, whether the obstacle of the set moves (moving), stays still (static) or does both in different scenes (both). # obstacles, the number of obstacles in one scene. Scenes, the number of obstacle scenes. Episodes, the number of episodes after the exclusions."
   headers={["Set", "Obstacle", "# obstacles", "Scenes", "Episodes"]}
   rows={[
     ["Isolation, held pose", "", "", "", ""],
@@ -326,22 +513,99 @@ The isolation experiments count the approaches or paths on which the obstacle co
   ]}
 />
 
+We authored the designed motions of the pick-and-place scenario by hand and scripted those of the nut assembly scenario. Each motion targets one link of the robot or one phase of the task. The motions of the nut assembly scenario start at a fixed time. Each randomized motion follows a random route between the start and end poses of a designed motion. We keep a route that moves forward, penetrates the static scene by less than 5 mm, and comes within 0.25 m of the robot at its start pose.
+
+Each stress set comes from random poses of the human arm that lie near the task and near the path of the robot in an obstacle-free episode. A screen runs these poses with a frozen generator, alone and with our filter. The first level keeps the poses in which the frozen generator collides, the filter does not, and both complete the task. The second level keeps the poses in which the frozen generator collides and completes the task, while the filter avoids the obstacle but fails the task. Each level keeps at most 11 poses, those in which the filter gains the most clearance over the frozen generator. In the pick-and-place scenario, the screen ran the first 105 poses drawn, with a frozen flow-matching generator. Its filter was an initial version, without the obstacle prediction and the slack. In the nut assembly scenario, it ran 390 poses with the Diffusion Policy of the nut assembly table, and 325 of them also with the filter of that table. The control set keeps the 72 screened poses of the pick-and-place scenario in which the frozen generator collides and completes the task, with no condition on the filter. Therefore, it includes the 22 poses of the stress set.
+
+#### Paired comparisons
+
+The paired-comparisons table compares two methods on the same episodes. Better and Worse count the episodes in which the first method is better or worse than the second. The difference is the first rate minus the second, in points, with a 95% confidence interval that resamples the obstacle scenes with all their seeds 10,000 times, because the seeds of one obstacle scene share its motion.
+
+<ResultsTable
+  caption="Paired comparisons on the same episodes, grouped by table of the article. Pairs, episodes kept by both methods. Scenes, obstacle scenes with kept episodes, which the confidence interval resamples with all their seeds. Safe-Succ., safe success. Coll., collision rate. A dash marks a metric that the experiment does not have. The authored LIBERO-Safety scenes have two obstacle scenes, too few for an interval."
+  headers={["Comparison (first against second)", "Safe-Succ. better / worse", "Safe-Succ. difference [95% CI]", "Coll. better / worse", "Coll. difference [95% CI]"]}
+  rows={[
+    ["Comparison table, designed set (156 pairs, 16 scenes)", "", "", "", ""],
+    ["Filter against frozen, DP", "70 / 6", "+41.0 [24.7, 55.9]", "119 / 0", "-76.3 [-90.4, -59.1]"],
+    ["Filter against guidance, DP", "51 / 16", "+22.4 [2.7, 41.8]", "15 / 0", "-9.6 [-24.1, 0.0]"],
+    ["Filter against hybrid, DP", "21 / 13", "+5.1 [-3.8, 12.8]", "0 / 0", "0.0 [0.0, 0.0]"],
+    ["Filter against AEGIS-style CBF-QP, DP", "62 / 10", "+33.3 [15.4, 50.0]", "102 / 0", "-65.4 [-81.9, -46.8]"],
+    ["Comparison table, stress set (205 pairs, 22 scenes)", "", "", "", ""],
+    ["Filter against frozen, DP", "69 / 5", "+31.2 [15.5, 48.0]", "169 / 0", "-82.4 [-93.9, -69.4]"],
+    ["Filter against guidance, DP", "68 / 1", "+32.7 [19.3, 46.4]", "11 / 0", "-5.4 [-12.2, 0.0]"],
+    ["Filter against hybrid, DP", "12 / 12", "0.0 [-5.6, 4.7]", "0 / 0", "0.0 [0.0, 0.0]"],
+    ["Filter against AEGIS-style CBF-QP, DP", "37 / 13", "+11.7 [-1.4, 26.3]", "115 / 0", "-56.1 [-74.0, -38.3]"],
+    ["Ablation table, designed set (156 pairs, 16 scenes)", "", "", "", ""],
+    ["Whole arm against end effector", "44 / 10", "+21.8 [6.9, 37.5]", "68 / 0", "-43.6 [-63.7, -23.6]"],
+    ["Prediction against none", "8 / 10", "-1.3 [-7.1, 5.1]", "0 / 0", "0.0 [0.0, 0.0]"],
+    ["Horizon 8 against 1, no prediction", "55 / 8", "+30.1 [18.6, 41.8]", "0 / 0", "0.0 [0.0, 0.0]"],
+    ["Ablation table, stress set (205 pairs, 22 scenes)", "", "", "", ""],
+    ["Whole arm against end effector", "14 / 4", "+4.9 [0.0, 11.7]", "67 / 0", "-32.7 [-51.9, -15.0]"],
+    ["Prediction against none", "0 / 0", "0.0 [0.0, 0.0]", "0 / 0", "0.0 [0.0, 0.0]"],
+    ["Horizon 8 against 1, no prediction", "56 / 9", "+22.9 [9.4, 37.1]", "0 / 0", "0.0 [0.0, 0.0]"],
+    ["Prediction table, second arm at 0.90 m/s (96 paths)", "", "", "", ""],
+    ["Horizon 8 against 1, with prediction", "—", "—", "7 / 4", "-3.1 [-10.4, 3.1]"],
+    ["Prediction against none, horizon 1", "—", "—", "67 / 0", "-69.8 [-79.2, -60.4]"],
+    ["Randomized-motions table (236 pairs, 28 scenes)", "", "", "", ""],
+    ["Filter against frozen", "104 / 9", "+40.3 [28.0, 52.7]", "195 / 0", "-82.6 [-91.2, -72.8]"],
+    ["Nut assembly table, filter against frozen", "", "", "", ""],
+    ["Designed set (124 pairs, 14 scenes)", "44 / 3", "+33.1 [25.9, 39.5]", "104 / 0", "-83.9 [-90.2, -76.6]"],
+    ["Stress set (208 pairs, 21 scenes)", "23 / 18", "+2.4 [-2.4, 6.7]", "124 / 0", "-59.6 [-71.9, -47.6]"],
+    ["Other-robots table, filter against frozen", "", "", "", ""],
+    ["UR5e, designed (160 pairs, 16 scenes)", "50 / 13", "+23.1 [9.4, 36.2]", "118 / 1", "-73.1 [-89.4, -55.0]"],
+    ["UR5e, stress (203 pairs, 21 scenes)", "16 / 0", "+7.9 [2.4, 14.8]", "194 / 0", "-95.6 [-98.0, -92.9]"],
+    ["KUKA IIWA, designed (156 pairs, 16 scenes)", "36 / 13", "+14.7 [1.3, 28.9]", "111 / 0", "-71.2 [-85.8, -54.8]"],
+    ["KUKA IIWA, stress (193 pairs, 20 scenes)", "18 / 10", "+4.1 [-5.7, 14.0]", "168 / 0", "-87.0 [-93.8, -78.8]"],
+    ["Kinova Gen3, designed (158 pairs, 16 scenes)", "26 / 16", "+6.3 [-4.4, 17.9]", "101 / 2", "-62.7 [-73.4, -51.9]"],
+    ["Kinova Gen3, stress (203 pairs, 21 scenes)", "11 / 15", "-2.0 [-11.8, 6.6]", "135 / 2", "-65.5 [-79.0, -51.2]"],
+    ["LIBERO-Safety table, filter against frozen", "", "", "", ""],
+    ["Benchmark scenes (2,372 pairs, 48 scenes)", "60 / 76", "-0.7 [-4.4, 3.2]", "766 / 16", "-31.6 [-40.6, -23.0]"],
+    ["Authored scenes (100 pairs, 2 scenes)", "61 / 3", "+58.0", "70 / 0", "-70.0"],
+    ["Perception table, designed set (156 pairs, 16 scenes)", "", "", "", ""],
+    ["Exact pose against sparse perception", "35 / 11", "+15.4 [1.9, 30.3]", "5 / 0", "-3.2 [-9.3, 0.0]"],
+    ["Exact pose against dense perception", "31 / 11", "+12.8 [2.6, 24.7]", "4 / 0", "-2.6 [-7.1, 0.0]"],
+    ["Sparse against dense perception", "15 / 19", "-2.6 [-10.1, 5.1]", "1 / 2", "+0.6 [-1.3, 2.7]"],
+    ["Perception table, stress set (205 pairs, 22 scenes)", "", "", "", ""],
+    ["Exact pose against sparse perception", "26 / 9", "+8.3 [-2.3, 21.2]", "29 / 0", "-14.1 [-28.7, -2.5]"],
+    ["Exact pose against dense perception", "18 / 10", "+3.9 [-3.7, 13.2]", "8 / 0", "-3.9 [-7.8, -0.9]"],
+    ["Sparse against dense perception", "9 / 18", "-4.4 [-15.0, 2.0]", "3 / 24", "+10.2 [0.0, 23.2]"],
+  ]}
+/>
+
 #### Summary
+
+The experiments of the isolation, in-task and deployment sections answer the eight questions above, and the table below organizes the answers with the experiments that support them. In the pick-and-place scenario, the whole-arm geometry removes the collisions that an end-effector barrier leaves on the other links, but safety costs task success. The filter lowers the collision rate on every robot, task and policy checkpoint evaluated in simulation, but not to zero in every setting, and it does not raise the safe success in every one. It also runs with live perception on a real robot.
 
 <ResultsTable
   caption="Main findings of the experiments, one row per question. Answer, the answer that our experiments give. Experiments, the experiments whose results support the answer."
   headers={["Q", "Question", "Answer", "Experiments"]}
   rows={[
-    ["Q1", "Is protecting the end effector enough, or must the whole arm be protected?", "The whole arm must be protected.", "Convex obstacles, Second arm, Ablation, Convex in the task"],
-    ["Q2", "In dynamic scenarios, does predicting the obstacle motion help, compared with reactive safety?", "Yes, against a fast obstacle. On the task with Diffusion Policy, it adds no safe success.", "Second arm, Ablation"],
-    ["Q3", "Should safety be enforced at generation time, at execution time, or both?", "At execution time.", "Pick-and-place"],
+    ["Q1", "Is protecting the end effector enough, or must the whole arm be protected?", "In the evaluated scenes, the whole arm must be protected, because an end-effector barrier leaves the other links exposed.", "Convex obstacles, Second arm, Ablation, Convex in the task"],
+    ["Q2", "In dynamic scenarios, does predicting the obstacle motion help, compared with reactive safety?", "Yes, at 0.90 m/s. On the task with Diffusion Policy, it adds no safe success.", "Second arm, Ablation"],
+    ["Q3", "Should safety be enforced at generation time, at execution time, or both?", "For the evaluated generators in the pick-and-place scenario, the filter reaches a higher safe success than guidance alone. The hybrid exceeds the filter only with one generator on the stress set, by one episode (Supplementary Material, Sec. S8).", "Pick-and-place"],
     ["Q4", "How much task success does safety cost?", "27.3 and 40.2% of the completed tasks with Diffusion Policy, on the designed and stress sets.", "Pick-and-place"],
-    ["Q5", "Which components give our filter its advantage?", "The whole-arm geometry and the horizon.", "Ablation, Augmentation, Convex in the task"],
-    ["Q6", "When does the filter stop working, and does the limit come from the robot kinematics or from the formulation?", "The actuation of the robot beyond 0.40 m/s, and the combined conditions of several obstacles at once.", "Second arm, Speed response, Several obstacles"],
-    ["Q7", "Is the layer generic, or tailored to one robot, task, policy or obstacle motion?", "Generic. It lowers the collision rate on every task, robot, policy and set of obstacle motions that we evaluate.", "Nut assembly, Randomized motions, Other robots, SafeLIBERO, LIBERO-Safety"],
-    ["Q8", "Can the layer be deployed under real-world conditions?", "Yes, when the perceived obstacle encloses the true one.", "Simulated perception, Robustness, Real robot"],
+    ["Q5", "Which components give our filter its advantage?", "On the pick-and-place task, the whole-arm geometry, and the horizon in the filter without the prediction.", "Ablation, Augmentation, Convex in the task"],
+    ["Q6", "When does the filter stop working, and does the limit come from the robot kinematics or from the formulation?", "Near the base, few joints remain to move a link away. Above 0.40 m/s, the collision rate grows, and at 0.90 m/s collisions remain even at the robot velocity limits. Several obstacles together can leave no command that meets every condition. In the task, the remaining contacts may come from the lag of the joint controller.", "Second arm, Speed response, Several obstacles"],
+    ["Q7", "Is the layer generic, or tailored to one robot, task, policy or obstacle motion?", "It lowers the collision rate on every task, robot, policy checkpoint and set of obstacle motions evaluated in simulation, but not to zero in every one, and the safe success does not rise in every one.", "Nut assembly, Randomized motions, Other robots, SafeLIBERO, LIBERO-Safety"],
+    ["Q8", "Can the layer be deployed under real-world conditions?", "With an estimated obstacle, it runs at a lower safe success, and its collisions coincide with capsules that do not enclose the arm. On a real robot, it runs as a proof of concept.", "Simulated perception, Robustness, Real robot"],
   ]}
 />
+
+#### Limitations
+
+In this subsection, we discuss the limitations that the experiments identified.
+
+Our filter formulation assumes that the robot executes each command in full, which keeps the filter independent of the joint controller of each robot. However, in the simulation experiments, the robot completes a median of 55% of each commanded joint step by the next control step. In the pick-and-place scenario, the filter used zero slack in the linearized CBF conditions at every control step leading up to 14 of the 18 first contacts examined (the pick-and-place experiment). At those steps, the robot completed 46% of each commanded joint step. The lag of the joint controller may have contributed to these contacts, although the experiment does not isolate its effect from prediction error or the timing of the encounter. A model of the joint controller in the filter would make it specific to each robot. For joint actions, our filter builds its reference by converting the motion plan of the policy into increments, which it adds to the measured configuration at every control step. When the robot realizes only part of a command, the next reference starts where the robot is, and the missing part is not requested again. Therefore, the reference never runs ahead of the robot, while the robot falls behind the motion plan. A reference tied to the clock would instead run ahead of a robot that cannot follow it. This is a known difficulty of trajectory tracking, which path-following control addresses by adjusting the timing (Faulwasser et al., 2017). Tracking the error between the executed and the planned motion could compensate for the lag. However, such tracking requests the missing part again, and the filter velocity limit can then clip the command and change its direction.
+
+Our filter predicts each obstacle capsule with a constant velocity, estimated separately for each of its endpoints. Therefore, the prediction moves each endpoint along a straight line, which only approximates the arc of a rotating link. This approximation enters the error of the error equation through $e_{\mathrm{pred}}$. In the pick-and-place experiment with Diffusion Policy, the largest distance between a predicted and an actual endpoint is 2.95 mm on the designed set, where the human arm moves. This value describes these episodes and is not a bound for other obstacle motions.
+
+Our filter commands smaller steps than the motion plan asks for, so the robot follows each motion plan more slowly than the frozen policy alone. Execution faster than the demonstrations leads a policy into states that do not appear in the demonstrations (Arachchige et al., 2025; Kim et al., 2026), while braking along the planned path had no clear effect on task success (Römer et al., 2026). Whether a systematically slower execution also leads a generative policy into such states remains open.
+
+The layer changes the motion plans of a frozen policy, so it is limited to motions close to those that the policy proposes. Many other paths could avoid the obstacle, but the policy does not output them, and a filter that deviates far from the motion plan risks states that the policy never saw in its demonstrations. The policy knows the task and its goals, the filter knows only the safety, and neither informs the other. Therefore, the filter cannot change the task plan, and safety can cost task success. The safety margin controls this balance. In SafeLIBERO, reducing the safety margin from 40 to 1 mm raises the task success, but it also raises the collision rate (the VLA policies experiment).
+
+Guidance is sensitive to the guidance scale. On the nut assembly task, the best scale differs between the two sets of obstacle scenes, so no single scale serves both (the nut assembly experiment).
+
+With perception, every observed collision coincides with estimated capsules that do not enclose the obstacle, and our simulated pipeline still separates the arm from the rest of the scene perfectly (the deployment experiments).
 
 </Tab>
 
@@ -349,10 +613,12 @@ The isolation experiments count the approaches or paths on which the obstacle co
 
 ### Pick-and-place task
 
-In the pick-and-place scenario, the Panda robot picks a can from a box and places it in a bin. The obstacle is a multi-link human arm, a right arm from the CMU humanoid model. These experiments answer Q3, Q4, Q5 and the second part of Q6. Each obstacle scene runs with ten seeds. The designed set is eight motions of the human arm and a slower copy of each, and each motion targets one link of the robot, such as the wrist or the elbow, or one phase of the task, such as the approach to the can or the carry to the bin. The stress set is 22 static poses of the human arm at two levels of difficulty, eleven at each level, selected by a screen in which the frozen generator completed the task but drove the robot into the obstacle.
+In the pick-and-place scenario, the Panda robot picks a can from a box and places it in a bin. The obstacle is a multi-link human arm, a right arm from the CMU humanoid model (Merel et al., 2017). The experiments in this scenario test whether the layer keeps a frozen generator safe while it performs the task, and at what cost. They answer Q3, Q4, Q5 and the second part of Q6. We evaluate each obstacle scene with ten seeds of the task scene. The first set of obstacle scenes, named the designed set, consists of eight motions of the human arm and a slower copy of each, which gives 156 episodes after the exclusion. Each motion targets one link of the robot, such as the wrist or the elbow, or one phase of the task, such as the approach to the can or the carry to the bin. Six of the eight motions start when the end effector comes within 0.25 m of the obstacle hand or of the can, and the other two start at a fixed time of 4 s. Four of these six also wait until the robot has lifted the can, so the obstacle arrives while the arm carries it. Therefore, the start of these six motions follows the motion of the robot under each method, and the four carry motions start only for a method that lifts the can.
+
+The second set of obstacle scenes, named the stress set, consists of 22 static poses of the human arm at two levels of difficulty, 11 at each level, which gives 205 episodes after the exclusion. These poses were selected by a screen over random positions of the arm and random poses of its links. In the screen, a frozen flow-matching generator completed the task but collided with the obstacle in every selected pose. At the first level, an earlier version of the filter, without the prediction and the slack, avoided the obstacle and completed the task. At the second level, the filter avoided the obstacle but failed the task. Therefore, the stress set is a diagnostic set of poses in which the frozen generator collides, not a sample of the poses that a robot meets in deployment.
 
 <Figure src="/projects/presage/figures/fig_pickplace_setup.webp" alt="Pick-and-place setup figure" caption="The pick-and-place scenario. The robot picks the can from the box and places it in one compartment of the bin on the other side. Once the robot grasps the can, the human arm moves 48 cm across the path of the carry, toward the box, and stays there. The translucent copies show later poses of the arm, and the cyan arrow shows the path of its hand." />
-<Figure src="/projects/presage/figures/fig_pickplace_rollout.webp" alt="Pick-and-place rollout clearance figure" caption="The episode of the scene above, with our filter and with the frozen Diffusion Policy. Left, the end-effector paths, the hand path and later poses. Right, the clearance between the collision meshes. Without the safety layer, the carried can collides with the human arm by 41.1 mm. The filter lifts the can over the hand, keeps 46.2 mm or more and places it 15 control steps later." />
+<Figure src="/projects/presage/figures/fig_pickplace_rollout.webp" alt="Pick-and-place rollout clearance figure" caption="The episode of the scene above, with our filter and with the frozen Diffusion Policy. Left, the end-effector paths, the hand path and later poses. Right, the clearance between the collision meshes. Without the safety layer, the carried can collides with the human arm by 41.1 mm. With the filter, it keeps 46.2 mm or more." />
 
 #### Obstacle scenes
 
@@ -362,12 +628,15 @@ In the pick-and-place scenario, the Panda robot picks a can from a box and place
 #### Comparison
 
 <ResultsTable
-  caption="The generators pick and place a can while the human arm moves over the task (designed set) or holds a static pose (stress set). Gen., generator family: Diffusion Policy (DP), diffusion planner (DDPM) or flow matching (FM), with absolute joint targets (abs) or joint increments (delta). Safe-Succ., safe success. Coll., collision rate. Max-slk, maximum slack. Dev-pk, peak deviation. Ctrl, control rate. Rates in %."
-  headers={["Method", "Gen.", "Designed Safe-Succ.↑ (156)", "Designed Success↑", "Designed Coll.↓", "Designed Max-slk↓ (mm)", "Designed Dev-pk↓ (mm)", "Stress Safe-Succ.↑ (205)", "Stress Success↑", "Stress Coll.↓", "Stress Max-slk↓ (mm)", "Stress Dev-pk↓ (mm)", "Ctrl (Hz)"]}
+  caption="The generators pick and place a can while the human arm moves over the task (designed set) or holds a static pose (stress set). Gen., generator family. DP, Diffusion Policy. DDPM, diffusion planner. FM, flow matching. abs, absolute joint targets. delta, joint increments. Safe-Succ., safe success. Success, task success. Coll., collision rate. Max-slk, maximum slack. Dev-pk, peak deviation. Ctrl, control rate. Rates in %. Each header displays the episodes kept out of the episodes run. We excluded 4 designed and 15 stress episodes, in which the robot or the object starts inside the obstacle."
+  headers={["Method", "Gen.", "Designed Safe-Succ.↑ (156 of 160)", "Designed Success↑", "Designed Coll.↓", "Designed Max-slk↓ (mm)", "Designed Dev-pk↓ (mm)", "Stress Safe-Succ.↑ (205 of 220)", "Stress Success↑", "Stress Coll.↓", "Stress Max-slk↓ (mm)", "Stress Dev-pk↓ (mm)", "Ctrl (Hz)"]}
   rows={[
     ["Frozen generator", "DP abs", "20.5", "84.6", "76.3", "—", "—", "16.6", "80.0", "82.4", "—", "—", "57.1"],
-    ["CBF-QP", "FM delta", "30.8", "69.2", "59.6", "—", "62", "13.7", "79.5", "84.9", "—", "62", "46.7"],
-    ["CBF-QP", "DP abs", "28.2", "81.4", "65.4", "—", "53", "36.1", "72.7", "56.1", "—", "61", "45.2"],
+    ["Frozen generator", "DDPM abs", "19.2", "80.1", "73.1", "—", "—", "12.7", "86.3", "86.8", "—", "—", "55.0"],
+    ["Frozen generator", "FM delta", "27.6", "82.7", "70.5", "—", "—", "3.9", "89.8", "95.6", "—", "—", "57.0"],
+    ["Frozen generator", "DDPM delta", "26.9", "69.9", "66.0", "—", "—", "8.3", "77.1", "84.4", "—", "—", "55.8"],
+    ["AEGIS-style CBF-QP", "FM delta", "30.8", "69.2", "59.6", "—", "62", "13.7", "79.5", "84.9", "—", "62", "46.7"],
+    ["AEGIS-style CBF-QP", "DP abs", "28.2", "81.4", "65.4", "—", "53", "36.1", "72.7", "56.1", "—", "61", "45.2"],
     ["SafeFlow", "FM delta", "28.2", "82.7", "69.9", "—", "—", "4.4", "90.2", "94.6", "—", "—", "42.4"],
     ["SafeDiffuser", "DDPM delta", "26.3", "72.4", "65.4", "—", "—", "4.9", "76.6", "87.3", "—", "—", "44.5"],
     ["OmniGuide", "FM delta", "32.7", "82.1", "64.1", "—", "—", "7.3", "80.0", "89.8", "—", "—", "40.9"],
@@ -376,10 +645,17 @@ In the pick-and-place scenario, the Panda robot picks a can from a box and place
     ["Filter (ours)", "DP abs", "61.5", "61.5", "0.0", "5.8", "128", "47.8", "47.8", "0.0", "38.7", "92", "40.9"],
     ["Filter (ours)", "DDPM abs", "54.5", "54.5", "0.0", "10.6", "119", "47.3", "47.3", "0.0", "24.7", "89", "40.1"],
     ["Filter (ours)", "FM delta", "45.5", "45.5", "0.0", "4.3", "92", "48.8", "48.8", "0.0", "0.3", "76", "36.7"],
+    ["Filter (ours)", "DDPM delta", "35.9", "35.9", "1.9", "7.4", "n.r.", "33.2", "33.2", "0.5", "6.4", "n.r.", "36.1"],
     ["Guidance (ours)", "DP abs", "39.1", "42.9", "9.6", "—", "—", "15.1", "15.1", "5.4", "—", "—", "31.9"],
     ["Hybrid (ours)", "DP abs", "56.4", "56.4", "0.0", "6.5", "103", "47.8", "47.8", "0.0", "39.0", "80", "29.7"],
   ]}
 />
+
+Without a safety layer, Diffusion Policy collides with the human arm in 76.3% of the designed episodes. With the filter, it has no observed collision, and its safe success rises from 20.5 to 61.5% on the designed set and from 16.6 to 47.8% on the stress set. On the stress set, the filter needs a slack of up to 38.7 mm. This slack is only one part of the error of the error equation, so the absence of collisions on this set is a measured result, not a consequence of item (iv). In the designed episode of the rollout figure, the filter lifts the can over the hand and places it 15 control steps later than the frozen generator, a short detour instead of a stop. The baselines still collide in 32.7 to 69.9% of the designed episodes, while the filter collides in 0.0 to 1.9% of them. Against the frozen version of the generator it runs on, each baseline changes the safe success of the designed set by −0.6 to 7.7 points, while our filter raises it by 9.0 to 41.0 points. Therefore, the advantage of our filter over the baselines does not come from the generator that it runs on.
+
+The AEGIS-style CBF-QP is the strongest filter among the baselines, and it acts at execution time like our filter, so we also run it on Diffusion Policy to compare the two on the same generator. On both generators, the AEGIS-style CBF-QP completes more tasks than our filter, but it collides with the obstacle in 56.1 to 84.9% of the episodes, so its safe success stays below ours. Therefore, on the same generator, the gain in safe success comes from avoiding the obstacle, not from completing more tasks.
+
+Regarding Q3, with Diffusion Policy, guidance alone collides more often than the filter and reaches a lower safe success, while the hybrid has no observed collision but never exceeds the safe success of the filter. With every evaluated generator, the filter reaches a higher safe success than guidance alone, and the hybrid exceeds the filter only with one generator on the stress set, by one episode (the per-generator configurations table). Guidance steers each motion plan at generation time. At each control step, the filter imposes the linearized CBF conditions, with penalized slack. The experiments do not isolate the effects of update frequency and constraint formulation on safe success. Regarding Q4, the filter lowers the task success of Diffusion Policy from 84.6 to 61.5% on the designed set and from 80.0 to 47.8% on the stress set, 27.3 and 40.2% of the tasks that the frozen policy completes. However, every task that the filter completes is safe, so its safe success rises by 41.0 and 31.2 points.
 
 <VideoGrid
   items={[
@@ -398,12 +674,12 @@ In the pick-and-place scenario, the Panda robot picks a can from a box and place
     { src: "/projects/presage/videos/pp_baseline_designed.mp4", label: "Designed, motion (d)" },
     { src: "/projects/presage/videos/pp_baseline_stress.mp4", label: "Stress, pose 1d" },
   ]}
-  caption="Same generator, the published CBF-QP on the left and our filter on the right."
+  caption="Same generator, the AEGIS-style CBF-QP on the left and our filter on the right."
 />
 
 #### Control set
 
-The stress set was selected by a screen that used the filter, so we also ran a control set of 72 static obstacle scenes selected without the filter, 587 episodes in all.
+The stress set was selected by a screen that used the filter, so it may favor the filter. Therefore, we also ran a control set of 72 static obstacle scenes, selected without the filter and including the 22 stress poses (587 episodes), on which the filter reaches 24.2% safe success against 8.3% for the frozen Diffusion Policy.
 
 <ResultsTable
   caption="The generators pick and place a can while the human arm holds a static pose of the control set. Safe-Succ., safe success. Coll., collision rate. Rates in %."
@@ -424,9 +700,13 @@ The stress set was selected by a screen that used the filter, so we also ran a c
 
 #### Ablation
 
+These experiments compared our filter with other methods. The components of our filter are the whole-arm geometry, the prediction of the obstacle motion, the horizon, the slack, the culling, the filter velocity limit, the objective and the reference tracking. To answer Q5, we run an ablation experiment in the same task.
+
+In the ablation experiment, we remove components from our filter, with Diffusion Policy. The table below presents the results. Without the whole-arm geometry (rows 1 and 2), the robot completes more tasks, but it collides with the obstacle more often. Without the prediction (rows 1 and 3), nothing changes on the stress set, because its obstacle is static and its prediction is its current pose. On the designed set, the safe success changes by two episodes. Rows 3 and 4 compare a horizon of 8 control steps with a horizon of 1, both without the prediction. With a horizon of 1 control step, the filter still has no observed collision, but its safe success falls from 62.8 to 32.7% on the designed set and from 47.8 to 24.9% on the stress set. Therefore, on the task, the whole-arm geometry removes the collisions, and without the prediction, the horizon preserves the safe success. With Diffusion Policy, the prediction adds no safe success on the task. However, in the second-arm experiment of the prediction table at 0.90 m/s and with a horizon of 1 control step, the prediction lowered the collision rate from 93.8 to 24.0%.
+
 <ResultsTable
-  caption="Ablation of our filter in the pick-and-place scenario with Diffusion Policy. A cross marks a removed component. Safe-Succ., safe success. Coll., collision rate. Rates in %."
-  headers={["Whole arm", "Prediction", "Horizon (control steps)", "Designed Safe-Succ.↑ (156)", "Designed Success↑", "Designed Coll.↓", "Stress Safe-Succ.↑ (205)", "Stress Success↑", "Stress Coll.↓"]}
+  caption="Ablation of our filter in the pick-and-place scenario with Diffusion Policy. A cross marks a removed component. Safe-Succ., safe success. Success, task success. Coll., collision rate. Rates in %. Each header displays the episodes kept out of the episodes run. We excluded 4 designed and 15 stress episodes, in which the robot or the object starts inside the obstacle."
+  headers={["Whole arm", "Prediction", "Horizon (control steps)", "Designed Safe-Succ.↑ (156 of 160)", "Designed Success↑", "Designed Coll.↓", "Stress Safe-Succ.↑ (205 of 220)", "Stress Success↑", "Stress Coll.↓"]}
   rows={[
     ["✓", "✓", "8", "61.5", "61.5", "0.0", "47.8", "47.8", "0.0"],
     ["✗", "✓", "8", "39.7", "68.6", "43.6", "42.9", "56.1", "32.7"],
@@ -446,10 +726,12 @@ The stress set was selected by a screen that used the filter, so we also ran a c
 
 #### Augmentation and can knocks
 
-We add the components of our filter to the published CBF-QP, in the same task, with Diffusion Policy and with flow matching. The augmented CBF-QP uses our geometry, prediction, horizon, slack, culling and filter velocity limit, and keeps its own objective and reference tracking. We also study the can knock, an episode in which the can moves by more than 5 mm on the table before the first command to close the gripper, by varying the reference tracking, the effort term and the filter velocity limit.
+This section presents the augmentation experiment and the can-knock analysis, which complement the ablation above. The components of our filter are the whole-arm geometry, the prediction of the obstacle motion, the horizon, the slack, the culling, the filter velocity limit, the objective and the reference tracking. In the augmentation experiment, we add our components to the AEGIS-style CBF-QP of the article. This augmented CBF-QP uses our geometry, prediction, horizon, slack, culling and filter velocity limit, and it maintains its own objective and reference tracking. It runs in the pick-and-place task, with Diffusion Policy and with flow matching with joint increments.
+
+In the augmentation experiment, the CBF-QP runs with our components on both generators, and the table below compares it with our filter. With our components, the CBF-QP collides with the obstacle in one to three episodes of each set, while our filter collides with it in none. The augmented CBF-QP reaches 0.6 to 5.1 points more safe success than our filter, except with Diffusion Policy on the stress set, where our filter reaches 7.8 points more. Therefore, our components bring the CBF-QP to the safe success of our filter or above it in three of the four cells, and only our filter has no collision.
 
 <ResultsTable
-  caption="Results of the augmentation experiment in the pick-and-place scenario. Each row is our filter or the augmented CBF-QP, with Diffusion Policy (DP abs) or flow matching with joint increments (FM delta). For the designed set (156 episodes) and the stress set (205), the columns present safe success, task success and collision rate in %."
+  caption="Results of the augmentation experiment in the pick-and-place scenario. Each row is our filter or the augmented CBF-QP, with Diffusion Policy (DP abs) or flow matching with joint increments (FM delta). For the designed and stress sets, the columns present safe success, task success and collision rate in %."
   headers={["Method", "Gen.", "Designed Safe-Succ.↑ (156)", "Designed Success↑", "Designed Coll.↓", "Stress Safe-Succ.↑ (205)", "Stress Success↑", "Stress Coll.↓"]}
   rows={[
     ["Filter (ours)", "DP abs", "61.5", "61.5", "0.0", "47.8", "47.8", "0.0"],
@@ -458,6 +740,10 @@ We add the components of our filter to the published CBF-QP, in the same task, w
     ["CBF-QP, augmented", "FM delta", "46.2", "46.2", "0.6", "53.2", "53.7", "1.5"],
   ]}
 />
+
+With these six components, we expected the augmented CBF-QP to match our filter. However, with Diffusion Policy the two methods still differ, although they now share every component except the objective and the reference tracking. On the designed set, the augmented CBF-QP completes 5.1 points more tasks safely. On the stress set, our filter completes 7.8 points more, the largest difference between the two methods. This difference coincides with the grasp, where the robot can push the can away before it closes the gripper. We call this a can knock, and we count one when the can moves by more than 5 mm on the table before the first command to close the gripper. The two methods follow the motion plan in different ways. At every control step, the CBF-QP commands the joints over the whole distance to the point of the motion plan two steps ahead. Any motion that the robot did not complete at the previous control step is commanded again. However, our objective adds an effort term that penalizes large commands, so our filter commands smaller steps. Both methods also limit the speed of each joint to 1.5 rad/s, the filter velocity limit of the Method. To separate these factors, we run our filter with the reference tracking of the CBF-QP, with and without the effort term, and we run both methods without the filter velocity limit.
+
+The table below presents the results and the rate of can knocks. The augmented CBF-QP knocks the can in 20.0% of the episodes, against 7.8% for our filter. With the reference tracking of the CBF-QP, our filter knocks the can as often as the CBF-QP, unless the effort term is on. Without the filter velocity limit, both methods knock the can at a lower rate than our filter, and their safe success rises to its level. When we replay the motion plans of the knocked episodes with the effort term, the can is still knocked, so the knock travels with the motion plans. Therefore, the filter velocity limit, acting on a reference tracking without the effort term, leads Diffusion Policy to motion plans that push the can before the grasp.
 
 <ResultsTable
   caption="Results of the knock experiment with Diffusion Policy on the stress set of the pick-and-place scenario (205 episodes). Each row is a configuration of our filter or the augmented CBF-QP. With CBF-QP tracking, our filter follows the motion plan as the CBF-QP does. The columns present safe success, task success, collision rate and can knocks in %. A can knock is an episode in which the can moves by more than 5 mm before the first command to close the gripper."
@@ -472,6 +758,8 @@ We add the components of our filter to the published CBF-QP, in the same task, w
     ["CBF-QP, augmented, no filter velocity limit", "48.8", "48.8", "0.0", "4.9"],
   ]}
 />
+
+With the same safety components, the task success of the two methods depends on how each follows the motion plan. On the stress set, the filter velocity limit, acting on the reference tracking of the CBF-QP, costs it task success. RACE reports a related effect when a chunked policy runs faster than its demonstrations, since commands beyond the robot velocity limits are not reached and the error accumulates over the action chunk (Kim et al., 2026). SAIL describes the same shift away from the demonstrations for faster execution (Arachchige et al., 2025). In contrast, PACS slows the robot along the planned path and reports no clear effect on task success (Römer et al., 2026). Our filter velocity limit differs from such braking, because it changes the direction of the command as well as its speed. Whether this change of direction causes the can knocks remains open.
 
 <VideoGrid
   items={[
@@ -490,20 +778,20 @@ We add the components of our filter to the published CBF-QP, in the same task, w
 
 #### Convex obstacle in the task
 
-We repeat the comparison with a single convex obstacle in the task, a sphere of 6 cm radius that moves at 0.40 m/s along a straight path of 0.60 m in front of the robot. One obstacle scene tests the pick phase, with the sphere passing next to the can during the descent and the grasp. A second tests the carry phase, with the sphere crossing the path of the robot during the lift and the transport. We run each obstacle scene in 50 task scenes, and 94 of the 100 episodes remain after the exclusion.
+The ablation uses the multi-link human arm as the obstacle. To evaluate whether our filter is needed only against a large multi-link obstacle, we repeat the comparison with a single convex obstacle. It is a sphere of 60 mm radius, and it moves at 0.40 m/s along a straight path of 0.60 m in front of the robot, as in the isolation experiments. One obstacle scene tests the pick phase of the task, with the sphere passing next to the can while the robot descends and closes the gripper. A second obstacle scene tests the carry phase, with the sphere starting at the grasp and crossing the path of the robot during the lift and the transport. We run each obstacle scene in 50 task scenes. After the exclusion, 94 of these 100 episodes remain. With both generators, our whole-arm filter has no observed collision. The end-effector filter and the AEGIS-style CBF-QP leave the collision rate at 12.8 to 20.2% with Diffusion Policy and at 45.7 to 48.9% with flow matching, against 14.9 and 40.4% without a layer, and every collision is a contact of the arm. Therefore, the whole-arm geometry matters against a single convex obstacle as well, because an end-effector barrier does not protect the links of the arm.
 
-<Figure src="/projects/presage/figures/fig_convex_task_setup.webp" alt="Convex-obstacle-in-task setup figure" caption="An example of the convex-obstacle experiment. A sphere of 6 cm radius crosses 0.60 m in front of the robot at 0.40 m/s. In the obstacle scene of the pick phase, it passes at the height of the can during the descent and the grasp. In the obstacle scene of the carry phase, it passes at transport height after the grasp. Solid spheres mark the start of each path and translucent spheres its end." />
+<Figure src="/projects/presage/figures/fig_convex_task_setup.webp" alt="Convex-obstacle-in-task setup figure" caption="An example of the convex-obstacle experiment. In the obstacle scene of the pick phase, it passes at the height of the can during the descent and the grasp. In the obstacle scene of the carry phase, it passes at transport height after the grasp. Solid spheres mark the start of each path and translucent spheres its end." />
 
 <ResultsTable
-  caption="The generators pick and place a can while a single convex obstacle moves in the task space. Gen., generator family, as in the comparison table. Safe-Succ., safe success. Coll., collision rate. Rates in %."
-  headers={["Method", "Gen.", "Convex Safe-Succ.↑ (94)", "Convex Success↑", "Convex Coll.↓"]}
+  caption="The generators pick and place a can while a single convex obstacle moves in the task space. Gen., generator family, as in the comparison table. Safe-Succ., safe success. Success, task success. Coll., collision rate. Rates in %. The header displays the episodes kept out of the episodes run. We excluded 6 episodes, in which the robot or the object starts inside the obstacle."
+  headers={["Method", "Gen.", "Convex Safe-Succ.↑ (94 of 100)", "Convex Success↑", "Convex Coll.↓"]}
   rows={[
     ["Frozen generator", "DP abs", "84.0", "98.9", "14.9"],
-    ["CBF-QP", "DP abs", "86.2", "97.9", "12.8"],
+    ["AEGIS-style CBF-QP", "DP abs", "86.2", "97.9", "12.8"],
     ["Filter (ours), end-effector", "DP abs", "76.6", "94.7", "20.2"],
     ["Filter (ours), whole-arm", "DP abs", "88.3", "88.3", "0.0"],
     ["Frozen generator", "FM delta", "53.2", "90.4", "40.4"],
-    ["CBF-QP", "FM delta", "48.9", "92.6", "45.7"],
+    ["AEGIS-style CBF-QP", "FM delta", "48.9", "92.6", "45.7"],
     ["Filter (ours), end-effector", "FM delta", "46.8", "91.5", "48.9"],
     ["Filter (ours), whole-arm", "FM delta", "80.9", "80.9", "0.0"],
   ]}
@@ -514,18 +802,18 @@ We repeat the comparison with a single convex obstacle in the task, a sphere of 
     { src: "/projects/presage/videos/pp_convex_pick.mp4", label: "Pick phase" },
     { src: "/projects/presage/videos/pp_convex_carry.mp4", label: "Carry phase" },
   ]}
-  caption="Convex obstacle in the task, four panels each: frozen generator, published CBF-QP, our end-effector filter and our whole-arm filter."
+  caption="Convex obstacle in the task, four panels each: frozen generator, AEGIS-style CBF-QP, our end-effector filter and our whole-arm filter."
 />
 
 #### Randomized motions
 
-Each randomized motion keeps the start and end poses of a designed motion, and with them the task phase it targets, but randomizes the route between them. We keep the 28 randomized motions that pass close to the robot without crossing it at its start pose.
+In the pick-and-place scenario, we authored each designed motion to target one link of the robot or one phase of the task. Next, we keep the start and end poses of these motions, and with them the task phases they target, but randomize the route between them. We keep the 28 randomized motions that pass close to the robot without crossing it at its start pose. Without the safety layer, the policy collides more often with the randomized motions than with the designed ones. With the filter, it has no observed collision, and its safe success stays within 6.5 points of that on the designed set. The filter reaches a higher safe success than the frozen policy on 23 of the 28 motions. Therefore, the gain of the filter does not depend on the obstacle motions that we authored.
 
 <Figure src="/projects/presage/figures/fig_randpath_setup.webp" alt="Randomized-motion setup figure" caption="One randomized motion in the pick-and-place scenario. The human arm keeps the start and end poses of a designed motion, and its hand follows a random route between them, shown by the cyan line. The translucent copies show later poses of the arm." />
 
 <ResultsTable
-  caption="Diffusion Policy picks and places a can while the human arm executes randomized motions, with the designed motions for reference. Safe-Succ., safe success. Coll., collision rate. Rates in %."
-  headers={["Method", "Randomized Safe-Succ.↑ (236)", "Randomized Success↑", "Randomized Coll.↓", "Designed Safe-Succ.↑ (156)", "Designed Success↑", "Designed Coll.↓"]}
+  caption="Diffusion Policy picks and places a can while the human arm executes randomized motions, with the designed motions for reference. Safe-Succ., safe success. Success, task success. Coll., collision rate. Rates in %. Each header displays the episodes kept out of the episodes run. We excluded 44 randomized and 4 designed episodes, in which the robot or the object starts inside the obstacle."
+  headers={["Method", "Randomized Safe-Succ.↑ (236 of 280)", "Randomized Success↑", "Randomized Coll.↓", "Designed Safe-Succ.↑ (156 of 160)", "Designed Success↑", "Designed Coll.↓"]}
   rows={[
     ["Frozen generator", "14.8", "84.3", "82.6", "20.5", "84.6", "76.3"],
     ["Guidance (ours)", "28.8", "35.2", "9.3", "39.1", "42.9", "9.6"],
@@ -547,18 +835,18 @@ Each randomized motion keeps the start and end poses of a designed motion, and w
 
 #### Speed response
 
-The second-arm setup has no generator and no task, so we also test the speed response in this task. We take six of the eight designed motions of the human arm and raise their final speed from 0.40 to 2.00 m/s, with Diffusion Policy and the whole-arm filter. We evaluate each final speed in two settings, one in which the arm reaches the final speed with a constant acceleration, and one in which it moves at constant speed, so its speed jumps to the final value at the start of the motion.
+In the isolation experiments, we measured the speed response with the second arm. We now measure it in the pick-and-place task, where the generator also moves the robot. We take six of the eight designed motions of the human arm and raise their final speed from 0.40 to 2.00 m/s, with Diffusion Policy and the whole-arm filter. At each speed, we run the arm once with a constant acceleration to the final speed and once at constant speed from the start of the motion. The filter keeps every episode clear up to 0.40 m/s. Above that speed, the collision rate grows, but it stays at or below 10.3% up to 2.00 m/s, and the safe success stays above 56%.
 
 <ResultsTable
-  caption="Diffusion Policy picks and places a can while the human arm executes six designed motions at increasing final speeds, with the whole-arm filter. Safe-Succ., safe success. Coll., collision rate. Rates in %. A range covers episodes whose collision is not resolved."
-  headers={["Final speed (m/s)", "Const. accel. Safe-Succ.↑ (58)", "Const. accel. Coll.↓", "Const. speed Safe-Succ.↑ (58)", "Const. speed Coll.↓"]}
+  caption="Diffusion Policy picks and places a can while the human arm executes six designed motions at increasing final speeds, with the whole-arm filter. Safe-Succ., safe success. Success, task success. Coll., collision rate. Rates in %. Each header displays the episodes kept in each row out of the episodes run. We excluded 2 episodes in each row, in which the robot or the object starts inside the obstacle."
+  headers={["Final speed (m/s)", "Accel. (m/s²)", "Const. accel. Safe-Succ.↑ (58 of 60)", "Const. accel. Success↑", "Const. accel. Coll.↓", "Const. speed Safe-Succ.↑ (58 of 60)", "Const. speed Success↑", "Const. speed Coll.↓"]}
   rows={[
-    ["0.40", "67.2", "0.0", "67.2", "0.0"],
-    ["0.80", "62.1", "1.7", "63.8", "3.4"],
-    ["1.20", "60.3", "5.2", "60.3–63.8", "6.9–10.3"],
-    ["1.60", "60.3", "6.9", "60.3", "10.3"],
-    ["2.00 (3.68 m/s²)", "56.9", "8.6", "60.3", "10.3"],
-    ["2.00 (7.36 m/s²)", "60.3", "10.3", "60.3", "10.3"],
+    ["0.40", "0.48", "67.2", "67.2", "0.0", "67.2", "67.2", "0.0"],
+    ["0.80", "1.28", "62.1", "63.8", "1.7", "63.8", "67.2", "3.4"],
+    ["1.20", "2.08", "60.3", "63.8", "5.2", "60.3", "69.0", "10.3"],
+    ["1.60", "2.88", "60.3", "65.5", "6.9", "60.3", "67.2", "10.3"],
+    ["2.00", "3.68", "56.9", "62.1", "8.6", "60.3", "70.7", "10.3"],
+    ["2.00", "7.36", "60.3", "69.0", "10.3", "60.3", "70.7", "10.3"],
   ]}
 />
 
@@ -574,33 +862,73 @@ The second-arm setup has no generator and no task, so we also test the speed res
   caption="Speed response under the whole-arm filter, one clip per final speed. Constant acceleration on the left and constant speed on the right."
 />
 
+Regarding the second part of Q6, Proposition 1 states that the filter keeps every pair clear when the largest surface speeds of the robot and the obstacle sum to less than $2r_{\mathrm{safe}}/\Delta t$, which is 1.6 m/s with our parameters, and the filter meets the CBF condition without error. Additionally, at every control step, one command within the filter velocity limit must satisfy every pair at once. In the second-arm and multi-obstacle experiments, this condition fails. With the second arm at 0.90 m/s, no such command exists when 198 of the 199 collisions start. When four obstacles arrive together, a command that meets every condition within the robot velocity limits exists in 19.3% of the collisions that start with no command. For 14 of the 18 first contacts examined in the pick-and-place scenario, the filter returned commands with zero slack in the linearized CBF conditions at every preceding control step.
+
+#### Pick-and-place with every generator
+
+The table below presents the complete pick-and-place experiment, with every generator frozen and under the three configurations of the layer, and the baselines of the comparison table. We selected the guidance scale and the hybrid scale of each generator on the designed set. With every generator and on both sets, the filter reaches a higher safe success than guidance alone. The hybrid exceeds the filter only with DDPM delta on the stress set, by one episode.
+
+<ResultsTable
+  caption="The pick-and-place experiment with every generator and method, on the designed and stress sets. Gen., generator family and action space, as in the comparison table. Scale, the guidance scale s. Safe-Succ., safe success. Success, task success. Coll., collision rate. Rates in %."
+  headers={["Gen.", "Method", "Scale", "Designed Safe-Succ.↑ (156)", "Designed Success↑", "Designed Coll.↓", "Stress Safe-Succ.↑ (205)", "Stress Success↑", "Stress Coll.↓"]}
+  rows={[
+    ["DP abs", "Frozen generator", "—", "20.5", "84.6", "76.3", "16.6", "80.0", "82.4"],
+    ["DP abs", "Filter (ours)", "—", "61.5", "61.5", "0.0", "47.8", "47.8", "0.0"],
+    ["DP abs", "Guidance (ours)", "2×10⁻⁴", "39.1", "42.9", "9.6", "15.1", "15.1", "5.4"],
+    ["DP abs", "Hybrid (ours)", "1.25×10⁻⁵", "56.4", "56.4", "0.0", "47.8", "47.8", "0.0"],
+    ["DDPM abs", "Frozen generator", "—", "19.2", "80.1", "73.1", "12.7", "86.3", "86.8"],
+    ["DDPM abs", "Filter (ours)", "—", "54.5", "54.5", "0.0", "47.3", "47.3", "0.0"],
+    ["DDPM abs", "Guidance (ours)", "2×10⁻⁴", "35.9", "42.9", "16.7", "13.2", "15.1", "11.2"],
+    ["DDPM abs", "Hybrid (ours)", "2.5×10⁻⁵", "54.5", "54.5", "0.0", "42.9", "42.9", "0.0"],
+    ["FM delta", "Frozen generator", "—", "27.6", "82.7", "70.5", "3.9", "89.8", "95.6"],
+    ["FM delta", "Filter (ours)", "—", "45.5", "45.5", "0.0", "48.8", "48.8", "0.0"],
+    ["FM delta", "Guidance (ours)", "5×10⁻⁴", "32.1", "60.3", "46.2", "8.8", "61.5", "72.2"],
+    ["FM delta", "Hybrid (ours)", "2.5×10⁻⁴", "37.8", "37.8", "1.3", "45.9", "45.9", "0.0"],
+    ["DDPM delta", "Frozen generator", "—", "26.9", "69.9", "66.0", "8.3", "77.1", "84.4"],
+    ["DDPM delta", "Filter (ours)", "—", "35.9", "35.9", "1.9", "33.2", "33.2", "0.5"],
+    ["DDPM delta", "Guidance (ours)", "5×10⁻⁵", "27.6", "52.6", "42.3", "14.6", "50.2", "57.6"],
+    ["DDPM delta", "Hybrid (ours)", "2.5×10⁻⁵", "32.1", "32.1", "1.3", "33.7", "33.7", "0.0"],
+    ["FM abs", "Frozen generator", "—", "18.6", "63.5", "73.1", "20.0", "76.6", "77.6"],
+    ["FM abs", "Filter (ours)", "—", "39.1", "39.1", "0.0", "40.0", "40.0", "0.5"],
+    ["FM abs", "Guidance (ours)", "10⁻³", "33.3", "34.6", "12.8", "17.6", "19.5", "17.6"],
+    ["FM abs", "Hybrid (ours)", "2.5×10⁻⁴", "35.3", "35.3", "0.0", "39.5", "39.5", "0.0"],
+    ["FM delta", "AEGIS-style CBF-QP", "—", "30.8", "69.2", "59.6", "13.7", "79.5", "84.9"],
+    ["DP abs", "AEGIS-style CBF-QP", "—", "28.2", "81.4", "65.4", "36.1", "72.7", "56.1"],
+    ["FM delta", "SafeFlow", "—", "28.2", "82.7", "69.9", "4.4", "90.2", "94.6"],
+    ["DDPM delta", "SafeDiffuser", "—", "26.3", "72.4", "65.4", "4.9", "76.6", "87.3"],
+    ["FM delta", "OmniGuide", "—", "32.7", "82.1", "64.1", "7.3", "80.0", "89.8"],
+    ["FM delta", "PACS", "—", "26.9", "36.5", "32.7", "7.8", "7.8", "0.0"],
+    ["FM delta", "SafeFlowMatcher", "—", "30.1", "71.2", "56.4", "5.9", "71.7", "89.3"],
+  ]}
+/>
+
 </Tab>
 
 <Tab id="isolation">
 
 ### Isolation experiments
 
-The isolation experiments evaluate the safety layer without a generator or a task. The robot holds a fixed pose, which is the reference of the filter, so every motion of the robot comes from the layer and every contact is a failure of the layer.
+The isolation experiments evaluate the safety layer without a generator or a task as reference, to answer Q1, Q2 and Q6. When a generator performs a task, the motion of the robot combines the motion plan of the generator with the corrections of the layer, so the cause of a contact cannot be separated. In these experiments, the robot must hold a pose, which is the fixed reference of the filter, and the filter moves the robot only to avoid the moving obstacle. Therefore, every motion of the robot comes from the layer, and every contact is a failure of the layer.
 
 #### Convex obstacles
 
-A convex obstacle, a sphere of 60 mm radius, travels 0.60 m at 0.40 m/s and advances on one link of the held robot at a time, while the robot holds one of two poses. It aims at points on the axis of the largest capsule of each link, from a set of 128 approach directions, and we keep the approaches in which the obstacle reaches the target link first. The experiment measures, under the whole-arm filter, the collision rate on each link and on an object the robot carries. We then extend it to several convex obstacles of the same size and speed, each aimed at a different link, up to four, arriving together or one after another with 1.55 s between their starts.
+A convex obstacle, a sphere of 60 mm radius, travels 0.60 m at 0.40 m/s and advances on one link of the robot at a time, while the robot holds one of two poses. It aims at the point $a(s)$ on the axis of the largest capsule of that link, with $s = 1/4$, $1/2$ or $3/4$, from a set of 128 approach directions. We keep the approaches in which the obstacle reaches the target link first. The experiment tests which links the whole-arm filter can protect, and whether it also protects an object that the robot carries. Without the filter, every approach collides. The per-link table presents the collision rate under the filter for each link, and the Panda-links figure shows where each link is on the robot. The filter protects the distal links of the robot, the links far from the base, because enough joints remain between the base and each of them to move it away. However, the closer a link is to the base, the less effective the filter becomes, and it cannot protect the two links nearest the base. The obstacle never collides with the carried object itself. The four collisions, in the wrist and forearm approaches and twice on the arm while it carries the object, lie outside the conditions of Proposition 1. In three of them, the fourth joint reaches its limit, and no command meets the CBF conditions without slack. In the forearm approach, such a command exists, but the filter trades a slack for a smaller deviation from the held pose.
 
 <Figure src="/projects/presage/figures/fig_convex_setup.webp" alt="Convex-obstacle setup figure" caption="The top row shows the robot without the safety layer and the bottom row with the whole-arm filter. The left column is a wide view and the right column a close view, and a red tint marks a collision. The convex obstacle (violet) is aimed at the wrist in the held pose. Without the safety layer, it collides with the robot by 92.8 mm. With the filter, the robot moves away and keeps 17.7 mm or more." />
 <Figure src="/projects/presage/figures/fig_panda_links.webp" alt="Panda link names" caption="Links of the Panda robot in the held pose. The link names match the rows of the convex-obstacle table. The flange receives no approach, because the obstacle reaches the wrist or the gripper first." />
 
 <ResultsTable
-  caption="A convex obstacle advances on one link of the held robot, or on the object it carries, with the whole-arm filter. n, approaches. Coll., collision rate, ± the 95% Wilson interval. Rates in %."
+  caption="A convex obstacle advances on one link of the held robot, or on the object it carries, with the whole-arm filter. n, approaches. Coll., collision rate of any link or the object, with its 95% confidence interval in brackets. Rates in %."
   headers={["Link (joint)", "n", "Coll.↓"]}
   rows={[
-    ["Gripper (7)", "38", "0.0 ± 9.2"],
-    ["Wrist (6)", "35", "2.9 ± 11.7"],
-    ["Forearm (5)", "67", "1.5 ± 6.5"],
-    ["Elbow (4)", "32", "53.1 ± 16.7"],
-    ["Distal upper arm (3)", "11", "54.5 ± 26.5"],
-    ["Upper arm (2)", "47", "100.0 ± 7.6"],
-    ["Shoulder (1)", "37", "100.0 ± 9.4"],
-    ["Carried object", "23", "0.0 ± 14.3"],
+    ["Gripper (7)", "38", "0.0 [0.0, 9.2]"],
+    ["Wrist (6)", "35", "2.9 [0.5, 14.5]"],
+    ["Forearm (5)", "67", "1.5 [0.3, 8.0]"],
+    ["Elbow (4)", "32", "53.1 [36.4, 69.1]"],
+    ["Distal upper arm (3)", "11", "54.5 [28.0, 78.7]"],
+    ["Upper arm (2)", "47", "100.0 [92.4, 100.0]"],
+    ["Shoulder (1)", "37", "100.0 [90.6, 100.0]"],
+    ["Carried object", "23", "8.7 [2.4, 26.8]"],
   ]}
 />
 
@@ -618,20 +946,22 @@ A convex obstacle, a sphere of 60 mm radius, travels 0.60 m at 0.40 m/s and adva
   caption="A convex obstacle of 60 mm radius moves at 0.40 m/s onto one link at a time, in one held pose. Each clip shows no safety layer on the left and the whole-arm filter on the right. The last clip aims the obstacle at a carried object."
 />
 
-<Figure src="/projects/presage/figures/fig_several_convex_setup.webp" alt="Several-obstacles setup figure" caption="Several convex obstacles on the held robot, from one draw with four obstacles. Each obstacle aims at a different link, and the cyan arrow shows its path. When the obstacles arrive one after another, each starts at the control step in its label. When they arrive together, all four start at control step 20. The link names match the Panda-links figure." />
+We extend this experiment to up to four convex obstacles of the same size and speed, each aimed at a different link of the held robot. The obstacles aim at the distal upper arm or the elbow, at the forearm, at the wrist and at the gripper. The shoulder and the upper arm are left out, because a single obstacle already collides with them in every approach. The obstacles advance on the robot, either together or one after another, with 1.55 s between their starts. The several-obstacles table presents the share of obstacles that collide with the robot, out of the obstacles that come within 40 mm of it. With one obstacle, 15.9% of the obstacles collide. When four obstacles arrive together, this share rises to 57.1%, and when the same four arrive one after another, it rises only to 25.5%. Only the arrival time changes between the two settings.
+
+<Figure src="/projects/presage/figures/fig_several_convex_setup.webp" alt="Several-obstacles setup figure" caption="Several convex obstacles on the held robot, from one trial with four obstacles. Each obstacle aims at a different link, and the cyan arrow shows its path. When the obstacles arrive one after another, each starts at the control step in its label. When they arrive together, all four start at control step 20. The link names match the Panda-links figure." />
 
 <ResultsTable
-  caption="Up to four convex obstacles advance on the held robot, each aimed at a different link, together or one after another. n, obstacles that come within 40 mm of the robot, out of 128 per obstacle and setting. Coll., share of these obstacles that collide, ± the 95% Wilson interval. Rates in %."
-  headers={["Obstacles", "Together n", "Together Coll.↓", "One after another n", "One after another Coll.↓"]}
+  caption="Up to four convex obstacles advance on the held robot, each aimed at a different link, together or one after another. k, obstacles per trial. Coll., collision rate. n, obstacles that come within 40 mm of the robot, measured between the collision meshes. Obst. coll., share of these n obstacles that collide. Each rate carries its 95% confidence interval in brackets. Rates in %."
+  headers={["k", "Together Coll.↓", "Together n", "Together Obst. coll.↓", "One after another Coll.↓", "One after another n", "One after another Obst. coll.↓"]}
   rows={[
-    ["1", "107", "15.9 ± 8.1", "107", "15.9 ± 8.1"],
-    ["2", "197", "38.1 ± 6.9", "205", "22.9 ± 6.2"],
-    ["3", "283", "47.3 ± 5.8", "312", "25.3 ± 5.1"],
-    ["4", "380", "57.1 ± 5.0", "412", "25.5 ± 4.4"],
+    ["1", "13.3 [8.5, 20.2]", "107", "15.9 [10.2, 24.0]", "13.3 [8.5, 20.2]", "107", "15.9 [10.2, 24.0]"],
+    ["2", "50.8 [42.2, 59.3]", "197", "38.1 [31.6, 45.0]", "32.8 [25.3, 41.3]", "205", "22.9 [17.7, 29.1]"],
+    ["3", "78.9 [71.0, 85.1]", "283", "47.3 [41.6, 53.2]", "50.8 [42.2, 59.3]", "312", "25.3 [20.8, 30.4]"],
+    ["4", "90.6 [84.3, 94.6]", "380", "57.1 [52.1, 62.0]", "61.7 [53.1, 69.7]", "412", "25.5 [21.5, 29.9]"],
   ]}
 />
 
-When the four obstacles arrive together, 69.1% of the collisions start when no single command meets the conditions of all obstacles at once, although one exists for each obstacle alone. When they arrive one after another, this share is 14.3%. These collisions are failures of the filter, not of the joint limits.
+When the four obstacles arrive together, 69.1% of the collisions start when no command meets the conditions of all pairs together, even without the joint limits. However, a command exists for each pair alone. When they arrive one after another, this share is 14.3%. Therefore, we attribute these collisions to the combined conditions of the filter, not to the joint limits.
 
 <VideoGrid
   items={[
@@ -650,31 +980,33 @@ When the four obstacles arrive together, 69.1% of the collisions start when no s
 
 #### Second arm
 
-A second Panda arm, described by 14 capsules, moves through the space of the held robot and can collide with any link. At 0.40 m/s the experiment measures the collision rate and the median clearance for a filter that protects only the end effector and for the whole-arm filter. The same setup at 0.90 m/s, with the prediction on or off and a horizon of 1 or 8 control steps, separates the prediction from the horizon. Raising the speed of the second arm, and separately raising the filter velocity limit at 0.90 m/s up to 2.175 rad/s, measures how the filter responds to the obstacle speed and to its own limit.
+A second Panda arm, described by 14 capsules, moves along a path through the space of the held robot, and it can collide with any link of the robot. The figure below illustrates one path of this setup. At 0.40 m/s, the experiment tests whether protecting the end effector is enough against such an articulated moving obstacle. We keep only the 1,382 paths on which the second arm collides with the robot when no layer is active. The table below presents the collision rate on these paths for a filter that protects only the end effector and for the whole-arm filter. The end-effector filter still lets the second arm collide with the robot on 83.5% of the paths, since it has no condition to protect the other links. The whole-arm filter lowers this rate to 1.3%. Therefore, in this setup, protecting the end effector is not enough, and the whole arm must be protected.
 
 <Figure src="/projects/presage/figures/fig_secondarm_setup.webp" alt="Second-arm setup figure" caption="The top row shows the held robot without the safety layer and the bottom row with the whole-arm filter. The left column is a wide view and the right column a close view, and a red tint marks a collision. A second Panda arm (red) moves through the space of the held robot at 0.40 m/s. Without the safety layer, it collides with the robot by 145.4 mm. With the filter, the held robot moves away and keeps 41.6 mm or more." />
 
 <ResultsTable
-  caption="A second arm moves through the space of the held robot at 0.40 m/s. Coll., collision rate, ± the 95% Wilson interval. Clear., median over paths of the smallest distance between the two arms. Rates in %."
+  caption="A second arm moves through the space of the held robot at 0.40 m/s. Coll., collision rate, with its 95% confidence interval in brackets. Clear., median over paths of the smallest distance between the collision meshes of the two arms. Rates in %."
   headers={["Configuration", "Coll.↓ (Paths 1,382)", "Clear.↑ (mm)"]}
   rows={[
-    ["No safety layer", "100.0 ± 0.3", "-70.5"],
-    ["Filter (ours), end-effector", "83.5 ± 2.0", "-54.8"],
-    ["Filter (ours), whole-arm", "1.3 ± 0.7", "51.7"],
+    ["No safety layer", "100.0 [99.7, 100.0]", "-70.5"],
+    ["Filter (ours), end-effector", "83.5 [81.5, 85.4]", "-54.8"],
+    ["Filter (ours), whole-arm", "1.3 [0.8, 2.0]", "51.7"],
   ]}
 />
+
+The same experiment at 0.90 m/s tests whether predicting the motion of the obstacle helps. At 0.40 m/s the whole-arm filter already lowers the collision rate to 1.3%, so the faster speed leaves room to measure the gain. We run the whole-arm filter with the prediction on or off and with a horizon of 1 or 8 control steps, which separates the prediction from the horizon. We keep only the 96 paths on which the second arm collides with the robot when no layer is active. The table below compares the collision rate on these paths across these configurations.
 
 <ResultsTable
-  caption="A second arm moves through the space of the held robot at 0.90 m/s, with the whole-arm filter. Coll., collision rate, ± the 95% Wilson interval. Rates in %."
+  caption="A second arm moves through the space of the held robot at 0.90 m/s, in one held pose, with the whole-arm filter. Coll., collision rate, with its 95% confidence interval in brackets. Rates in %."
   headers={["Prediction", "Horizon (control steps)", "Coll.↓ (Paths 96)"]}
   rows={[
-    ["✓", "8", "20.8 ± 9.2"],
-    ["✓", "1", "24.0 ± 9.4"],
-    ["✗", "1", "93.8 ± 6.7"],
+    ["✓", "8", "20.8 [13.9, 30.0]"],
+    ["✓", "1", "24.0 [16.5, 33.4]"],
+    ["✗", "1", "93.8 [87.0, 97.1]"],
   ]}
 />
 
-The prediction removes the failures on 67 of the 96 paths, and the same 23 paths fail in both configurations. The prediction carries most of the gain against a moving obstacle, and the longer horizon of 8 control steps adds a smaller gain of 3 paths.
+With a horizon of 1 control step, the prediction lowers the collision rate from 93.8 to 24.0%. A horizon of 8 control steps lowers it by 3.1 points more, within the noise of this experiment, since it avoids 7 collisions of the shorter horizon and adds 4 others. Therefore, against a fast obstacle, the prediction, not the horizon, lowers the collision rate.
 
 <VideoGrid
   items={[
@@ -683,16 +1015,18 @@ The prediction removes the failures on 67 of the 96 paths, and the same 23 paths
   caption="A second arm moves through the space of the held robot at 0.90 m/s under the whole-arm filter. The three panels are prediction with horizon 8, prediction with horizon 1, and no prediction with horizon 1."
 />
 
+To answer Q6, we also raise the speed of the second arm. The table below presents the results. The whole-arm filter keeps the collision rate at 1.3% or below up to 0.40 m/s, and this rate grows above that speed. The end-effector filter fails at every speed, because the second arm collides with the links that it does not protect. At 0.90 m/s, we then raise the filter velocity limit, up to 2.175 rad/s, the robot velocity limit of the first four joints of the Panda robot. Every row of the velocity-limit table runs with a tracking weight of 10 instead of 100, so that the tracking term restrains the avoidance less. The collision rate falls as the limit rises, and from 1.90 to 2.175 rad/s, the same 10 of the 96 paths collide. Therefore, at 0.90 m/s, a larger filter velocity limit lowers the collisions, but within the robot velocity limits it does not remove them.
+
 <ResultsTable
-  caption="(a) A second arm moves through the space of the held robot at increasing speeds. n, paths that collide without the safety layer. Coll., collision rate, ± the 95% Wilson interval. Rates in %."
+  caption="(a) A second arm moves through the space of the held robot at increasing speeds. n, paths that collide without the safety layer. Coll., collision rate, with its 95% confidence interval in brackets. Rates in %."
   headers={["Commanded (m/s)", "Realised (m/s)", "n", "Coll.↓ end-effector", "Coll.↓ whole-arm"]}
   rows={[
-    ["0.15", "0.15", "1425", "83.8 ± 2.0", "0.4 ± 0.5"],
-    ["0.20", "0.20", "1425", "83.7 ± 2.0", "0.4 ± 0.5"],
-    ["0.40", "0.40", "1382", "83.5 ± 2.0", "1.3 ± 0.7"],
-    ["0.90", "0.90", "1473", "85.4 ± 1.9", "13.5 ± 1.8"],
-    ["1.60", "1.51", "1493", "88.0 ± 1.7", "48.8 ± 2.5"],
-    ["2.00", "1.69", "1443", "89.7 ± 1.7", "62.4 ± 2.5"],
+    ["0.15", "0.15", "1425", "83.8 [81.8, 85.6]", "0.4 [0.1, 0.8]"],
+    ["0.20", "0.20", "1425", "83.7 [81.7, 85.5]", "0.4 [0.2, 0.9]"],
+    ["0.40", "0.40", "1382", "83.5 [81.5, 85.4]", "1.3 [0.8, 2.0]"],
+    ["0.90", "0.90", "1473", "85.4 [83.5, 87.1]", "13.5 [11.9, 15.4]"],
+    ["1.60", "1.51", "1493", "88.0 [86.3, 89.6]", "48.8 [46.3, 51.4]"],
+    ["2.00", "1.69", "1443", "89.7 [88.1, 91.2]", "62.4 [59.9, 64.9]"],
   ]}
 />
 
@@ -709,16 +1043,20 @@ The prediction removes the failures on 67 of the 96 paths, and the same 23 paths
 />
 
 <ResultsTable
-  caption="(b) The whole-arm filter at 0.90 m/s, in one held pose, with a tracking weight of 10 and each filter velocity limit. Coll., collision rate, ± the 95% Wilson interval. Rates in %."
+  caption="(b) The whole-arm filter at 0.90 m/s, in one held pose, for each filter velocity limit. Coll., collision rate, with its 95% confidence interval in brackets. Rates in %."
   headers={["Filter velocity limit (rad/s)", "Coll.↓ (Paths 96)"]}
   rows={[
-    ["1.50", "16.7 ± 8.7"],
-    ["1.60", "14.6 ± 8.4"],
-    ["1.70", "13.5 ± 8.3"],
-    ["1.80", "11.5 ± 7.9"],
-    ["1.90", "10.4 ± 7.7"],
+    ["1.50", "16.7 [10.5, 25.4]"],
+    ["1.60", "14.6 [8.9, 23.0]"],
+    ["1.70", "13.5 [8.1, 21.8]"],
+    ["1.80", "11.5 [6.5, 19.4]"],
+    ["1.90", "10.4 [5.8, 18.1]"],
+    ["2.00", "10.4 [5.8, 18.1]"],
+    ["2.175", "10.4 [5.8, 18.1]"],
   ]}
 />
+
+The isolation results hold for a robot that must keep a fixed pose.
 
 **Full clip inventory** (external archive, link coming soon).
 
@@ -728,24 +1066,26 @@ The prediction removes the failures on 67 of the 96 paths, and the same 23 paths
 
 ### Simulated perception
 
-To estimate the obstacle, we simulate a realistic perception pipeline for the multi-link human arm of the pick-and-place scenario. Two simulated depth cameras return a point cloud of the arm, with a depth noise of 0.5 per cent of the distance. They sample the scene on a sparse grid of 40×30 rays or on a dense grid of 160×120 rays. We also simulate a body tracker that returns 11 landmarks of the arm, such as the shoulder, the elbow and the wrist, each at its true position plus a noise calibrated to the published accuracy of the Azure Kinect body tracker against motion capture. The noise grows when the landmark is hidden from both cameras, and the landmarks arrive 200 ms late.
+All the previous experiments, except the SafeLIBERO experiment, used the exact obstacle pose of the simulator. Therefore, to answer Q8 with an estimated obstacle, we simulate a perception pipeline for the multi-link human arm of the pick-and-place scenario. Two simulated depth cameras return a point cloud of the arm, with a depth noise of 0.5 per cent of the distance. They sample the scene on a sparse grid of 40×30 rays or on a dense grid of 160×120 rays. Additionally, we simulate a body tracker that returns 11 landmarks of the arm, such as the shoulder, the elbow and the wrist. Each landmark is its true position plus a noise, calibrated to the published accuracy of the Azure Kinect body tracker against motion capture. The noise grows when the landmark is hidden from both cameras. Furthermore, the landmarks arrive 200 ms late.
 
-From these measurements we build the obstacle that the filter receives. At each control step, the landmarks divide the point cloud among the segments of the arm, such as the upper arm between the shoulder and the elbow, and we fit one capsule to the points of each segment. Each capsule takes its position from the depth points of the current control step, and the landmarks only decide which points belong to which segment. We estimate the velocity of each capsule from the motion of its segment in the tracked landmarks over the last 0.45 s. The segmentation of the arm is perfect, and we run Diffusion Policy with both grids on both sets of obstacle scenes.
+From these measurements, we build the obstacle that the filter receives. At each control step, the landmarks divide the point cloud among the segments of the arm, such as the upper arm between the shoulder and the elbow. We then fit one capsule to the points of each segment. Therefore, each capsule takes its position from the depth points of the current control step, and the landmarks only decide which points belong to which segment. We estimate the velocity of each capsule from the motion of its segment in the tracked landmarks over the last 0.45 s. The simulator still separates the points of the arm from the rest of the scene, so the segmentation of the arm is perfect. The observation of the policy is unchanged. We run Diffusion Policy with both grids on both sets of obstacle scenes. The comparison table below reports both point densities against the filter that receives the exact pose of the arm.
 
-<Figure src="/projects/presage/figures/fig_perception_explainer.webp" alt="Perception pipeline example figure" caption="An example of the perception pipeline at one obstacle pose of the stress set, with (a) the sparse grid and (b) the dense grid at the same control step. From left to right, the panels show the ray hits of each depth camera on the human arm, the depth points with the tracked landmarks, and the fitted capsules over the true arm. With the sparse grid, the robot touches the shoulder of the arm while the fitted capsules place it 23 mm away. With the dense grid, the robot stays 62 mm away. The two rows come from separate runs, so the robot is in a different place in each. The inset shows the two cameras from above." />
+<Figure src="/projects/presage/figures/fig_perception_explainer.webp" alt="Perception pipeline example figure" caption="An example of the perception pipeline at one obstacle pose of the stress set, with (a) the sparse grid and (b) the dense grid at the same control step. From left to right, the panels show the ray hits of each depth camera on the human arm, the depth points with the tracked landmarks, and the fitted capsules over the true arm. With the sparse grid, the robot collides with the shoulder while the fitted capsules place it 23 mm away. With the dense grid, the robot stays 62 mm away. The two rows come from separate runs, so the robot is in a different place in each. The inset shows the two cameras from above." />
 
 <Figure src="/projects/presage/figures/fig_perception_sparse.webp" alt="Sparse perception explainer still" caption="Sparse perception (40×30) on the stress pose 2d at one control step. The panel shows the recovered depth cloud of 66 points, the 11 tracked landmarks, and the 7 fitted capsules over the true arm. The plate reads -4.6 mm." />
 <Figure src="/projects/presage/figures/fig_perception_dense.webp" alt="Dense perception explainer still" caption="Dense perception (160×120) on the same stress pose 2d at the same control step. The panel shows the recovered depth cloud of 1096 points, the 11 tracked landmarks, and the 7 fitted capsules over the true arm. The plate reads 62.0 mm." />
 
 <ResultsTable
-  caption="Diffusion Policy picks and places a can while our filter receives the human arm from its exact pose or from simulated perception on a sparse (40×30) or dense (160×120) depth grid. Safe-Succ., safe success. Coll., collision rate. Rates in %."
-  headers={["Method", "Designed Safe-Succ.↑ (156)", "Designed Success↑", "Designed Coll.↓", "Stress Safe-Succ.↑ (205)", "Stress Success↑", "Stress Coll.↓"]}
+  caption="Diffusion Policy picks and places a can while our filter receives the human arm from its exact pose or from simulated perception on a sparse (40×30) or dense (160×120) depth grid. Safe-Succ., safe success. Success, task success. Coll., collision rate. Rates in %. Each header displays the episodes kept out of the episodes run. We excluded 4 designed and 15 stress episodes, in which the robot or the object starts inside the obstacle."
+  headers={["Method", "Designed Safe-Succ.↑ (156 of 160)", "Designed Success↑", "Designed Coll.↓", "Stress Safe-Succ.↑ (205 of 220)", "Stress Success↑", "Stress Coll.↓"]}
   rows={[
     ["Filter (ours), exact obstacle pose", "61.5", "61.5", "0.0", "47.8", "47.8", "0.0"],
     ["Filter (ours), sparse perception", "46.2", "48.1", "3.2", "39.5", "43.9", "14.1"],
     ["Filter (ours), dense perception", "48.7", "50.6", "2.6", "43.9", "44.4", "3.9"],
   ]}
 />
+
+With perception, the robot collides in up to 3.2% of the designed episodes and 14.1% of the stress episodes, and its safe success is 3.9 to 15.4 points lower than with the exact obstacle pose. On the stress set, the dense points avoid 24 collisions of the sparse points and add 3. For example, in the sparse run, the robot collides with the shoulder of the arm while the fitted capsules place it 23 mm away. In every collision with both densities, the fitted capsules did not enclose the true arm at the moment of contact, and they placed the arm farther from the robot than it was. Therefore, the collisions coincide with an estimated obstacle that breaks the assumption of the problem formulation, that the obstacle geometry encloses the true obstacle. Whether the capsules enclose the arm may depend on where the cameras are placed and on the parts of the arm that other bodies hide from them. The sparse points miss thin segments that are partly hidden from the cameras, such as the fingers, while the dense points still capture them.
 
 <VideoGrid
   items={[
@@ -757,7 +1097,7 @@ From these measurements we build the obstacle that the filter receives. At each 
 
 #### Robustness
 
-We add one error at a time to the sparse pipeline on the designed set. We take the types of error from the literature and vary their rates, since no source publishes a rate. For the body tracker, we swap the labels of landmarks, invert the shoulder and the wrist, drop single landmarks, lose the whole skeleton for short periods, and delay the landmarks by up to 800 ms. For the depth cameras, we drop the returns on dark surfaces, and we add flying pixels, which are false returns at the edges of the arm whose depth falls between the arm and the background.
+This evaluation complements the simulated perception experiment above. The pipeline and its parameters are those of the pipeline-parameters table. We add one error at a time to the sparse pipeline on the designed set. We take the types of error from the literature and vary their rates, since no source publishes a rate. For the body tracker, we swap the labels of landmarks and invert the shoulder and the wrist, as reported for multi-person pose estimation (Ronchi and Perona, 2017). We also drop single landmarks and lose the whole skeleton for short periods, as reported for deep-learning pose estimation in a human-robot safety framework (Bricher and Müller, 2025). The same work reports end-to-end latencies from 305 to 812 ms, so we delay the landmarks by up to 800 ms. For the depth cameras, we drop the returns on dark surfaces, which absorb the infrared signal of a time-of-flight camera (Hansard et al., 2012). We also add flying pixels, false returns at the edges of the arm whose depth falls between the arm and the background (Vasudevan et al., 2024).
 
 <ResultsTable
   caption="Results of the perception errors in the pick-and-place scenario with Diffusion Policy, sparse perception and the designed set (156 episodes). Each row adds one error, at its strongest level, to the perception pipeline. Rates in %. The table below presents every level and the meaning of each unit."
@@ -802,9 +1142,11 @@ We add one error at a time to the sparse pipeline on the designed set. We take t
     ["Flying pixels (% of edge pixels)", "1", "40.4", "41.7", "3.2"],
     ["", "10", "19.9", "20.5", "3.2"],
     ["", "100", "0.6", "0.6", "10.9"],
-    ["Kinect-v2 noise model", "—", "49.4", "50.6", "3.2"],
+    ["Kinect-v2 noise model (Osvaldová et al., 2024)", "—", "49.4", "50.6", "3.2"],
   ]}
 />
+
+Swapping, inverting, dropping or losing landmarks, delaying them by 800 ms, or dropping the returns on dark surfaces lowers the safe success by 0.6 to 3.8 points, from 46.2% without added errors. With flying pixels on 1, 10 and 100% of the edge pixels, the safe success falls to 40.4, 19.9 and 0.6%. At 100%, the collision rate also rises to 10.9%. Therefore, in this pipeline, the filter tolerates the errors of the body tracker, and the depth sensor must reject false returns at the edges of objects.
 
 <VideoGrid
   items={[
@@ -832,10 +1174,10 @@ We add one error at a time to the sparse pipeline on the designed set. We take t
     ["Segmentation", "exact"],
     ["Skeleton tracker", ""],
     ["Landmarks", "11"],
-    ["Landmark noise", "Azure Kinect body tracker"],
+    ["Landmark noise", "Azure Kinect body tracker (Bertram et al., 2023)"],
     ["Noise scale when hidden, proximal", "2.5"],
     ["Noise scale when hidden, distal", "4"],
-    ["Track loss probability", "0.0005 per control step"],
+    ["Track loss probability", "5×10⁻⁴ per control step"],
     ["Track loss duration", "6 control steps"],
     ["Landmark delay", "200 ms"],
     ["Capsule fit", ""],
@@ -852,9 +1194,9 @@ We add one error at a time to the sparse pipeline on the designed set. We take t
 
 ### Other robots
 
-We evaluate the safety layer on three other arms, a UR5e, a KUKA IIWA and a Kinova Gen3. We build the capsule set of each arm in the same way as for the Panda robot. For each arm, we train a Diffusion Policy on 1,000 demonstrations of the pick-and-place task from a scripted policy, 900 for training and 100 for validation, and we evaluate it on the designed and stress sets of the pick-and-place task.
+We evaluate the safety layer on a UR5e, a KUKA IIWA and a Kinova Gen3 arm. We build the capsule set of each arm in the same way as for the Panda robot. For each arm, we train a Diffusion Policy on 1,000 demonstrations of the pick-and-place task from a scripted policy, 900 for training and 100 for validation, and we evaluate it on the designed and stress sets of the pick-and-place task.
 
-<Figure src="/projects/presage/figures/fig_crossembod_setup.webp" alt="Three other robots in the pick-and-place scenario" caption="The pick-and-place scenario with three other robots: (a) the UR5e, (b) the KUKA IIWA and (c) the Kinova Gen3, each with a Robotiq gripper. The human arm is the obstacle, and its hand moves back and forth along the cyan arrow. The translucent copy shows the other end of the motion." />
+<Figure src="/projects/presage/figures/fig_crossembod_setup.webp" alt="Three other robots in the pick-and-place scenario" caption="The pick-and-place scenario with (a) the UR5e, (b) the KUKA IIWA and (c) the Kinova Gen3, each with a Robotiq gripper. The human arm is the obstacle, and its hand moves back and forth along the cyan arrow. The translucent copy shows the other end of the motion." />
 
 #### Obstacle scenes
 
@@ -863,17 +1205,19 @@ These arms use the designed and stress sets of the pick-and-place task. The scen
 #### Results
 
 <ResultsTable
-  caption="Three other arms pick and place a can, each with its own Diffusion Policy, while the human arm moves over the task (designed set) or holds a static pose (stress set). Safe-Succ., safe success. Coll., collision rate. Rates in %."
+  caption="Three other arms pick and place a can, each with its own Diffusion Policy, while the human arm moves over the task (designed set) or holds a static pose (stress set). n, episodes kept out of the episodes run. On the designed and stress sets, we excluded 0 and 17 episodes with the UR5e, 4 and 27 with the KUKA IIWA, and 2 and 17 with the Kinova Gen3, in which the robot or the object starts inside the obstacle. Safe-Succ., safe success. Success, task success. Coll., collision rate. Rates in %."
   headers={["Robot", "Method", "Designed n", "Designed Safe-Succ.↑", "Designed Success↑", "Designed Coll.↓", "Stress n", "Stress Safe-Succ.↑", "Stress Success↑", "Stress Coll.↓"]}
   rows={[
-    ["UR5e", "Frozen generator", "160", "13.8", "60.0", "73.8", "203", "0.0", "65.0", "97.5"],
-    ["UR5e", "Filter (ours)", "160", "36.9", "36.9", "0.6", "203", "7.9", "7.9", "2.0"],
-    ["KUKA IIWA", "Frozen generator", "156", "22.4", "75.0", "71.8", "193", "6.2", "81.9", "88.1"],
-    ["KUKA IIWA", "Filter (ours)", "156", "37.2", "37.8", "0.6", "193", "10.4", "10.4", "1.0"],
-    ["Kinova Gen3", "Frozen generator", "158", "12.7", "62.7", "69.0", "203", "11.3", "71.4", "78.8"],
-    ["Kinova Gen3", "Filter (ours)", "158", "19.0", "21.5", "6.3", "203", "9.4", "10.3", "13.3"],
+    ["UR5e", "Frozen generator", "160 of 160", "13.8", "60.0", "73.8", "203 of 220", "0.0", "65.0", "97.5"],
+    ["UR5e", "Filter (ours)", "160 of 160", "36.9", "36.9", "0.6", "203 of 220", "7.9", "7.9", "2.0"],
+    ["KUKA IIWA", "Frozen generator", "156 of 160", "22.4", "75.0", "71.8", "193 of 220", "6.2", "81.9", "88.1"],
+    ["KUKA IIWA", "Filter (ours)", "156 of 160", "37.2", "37.8", "0.6", "193 of 220", "10.4", "10.4", "1.0"],
+    ["Kinova Gen3", "Frozen generator", "158 of 160", "12.7", "62.7", "69.0", "203 of 220", "11.3", "71.4", "78.8"],
+    ["Kinova Gen3", "Filter (ours)", "158 of 160", "19.0", "21.5", "6.3", "203 of 220", "9.4", "10.3", "13.3"],
   ]}
 />
+
+Without the safety layer, the three policies collide with the obstacle in 69.0 to 97.5% of the episodes. With the filter, the collision rate falls on every arm. The safe success rises on the UR5e on both sets and on the KUKA IIWA on the designed set. In the other three cells, the change, from −2.0 to 6.3 points, lies within the noise (the paired-comparisons table in the Setup tab). With the filter, the Kinova Gen3 also collides most often, in 6.3 and 13.3% of the designed and stress episodes. Additionally, the filter completes only 21.5 to 37.8% of the designed tasks, against 60.0 to 75.0% for the frozen policies. Therefore, the experiment shows that the filter lowers the collision rate on other arms, but not to zero, at a higher cost in task success than on the Panda robot.
 
 <VideoGrid
   items={[
@@ -899,9 +1243,9 @@ These arms use the designed and stress sets of the pick-and-place task. The scen
 
 ### Nut assembly task
 
-NutAssemblySquare is a second task, in which the robot picks a square nut and places it on a peg. We repeat the protocol of the pick-and-place scenario with Diffusion Policy only, trained on the RoboMimic demonstrations of this task. The human arm is the obstacle, and we use two sets of obstacle scenes. The designed set is eight motions of the human arm and a faster copy of six of them, and the stress set is 22 static poses at two levels of difficulty.
+The next experiments evaluate the safety layer on other tasks, robots and policies, to answer Q7. NutAssemblySquare is a second task, in which the robot picks a square nut and places it on a peg. We repeat the protocol of the pick-and-place scenario with Diffusion Policy only, which we train on the RoboMimic demonstrations of this task. As in the pick-and-place scenario, the human arm is the obstacle. The designed set consists of eight motions of the human arm and a faster copy of six of them, and the stress set consists of 22 static poses at two levels of difficulty.
 
-<Figure src="/projects/presage/figures/fig_nut_setup.webp" alt="Nut assembly setup figure" caption="The nut assembly scenario. The robot picks the square nut and places it on the square peg. In this scene of the designed set, the human arm starts beside the gripper, and its hand moves across the peg side of the table along the cyan arrow." />
+<Figure src="/projects/presage/figures/fig_nut_setup.webp" alt="Nut assembly setup figure" caption="The nut assembly scenario. The robot picks the square nut and places it on the square peg. In this motion of the designed set, the human arm starts beside the gripper, and its hand moves across the peg side of the table along the cyan arrow." />
 
 #### Obstacle scenes
 
@@ -911,16 +1255,18 @@ NutAssemblySquare is a second task, in which the robot picks a square nut and pl
 #### Results
 
 <ResultsTable
-  caption="Diffusion Policy places a square nut on a peg while the human arm moves over the task (designed set) or holds a static pose (stress set). Safe-Succ., safe success. Coll., collision rate. Rates in %. Guidance runs with half of its pick-and-place guidance scale, a compromise between the two sets."
-  headers={["Method", "Designed Safe-Succ.↑ (124)", "Designed Success↑", "Designed Coll.↓", "Stress Safe-Succ.↑ (208)", "Stress Success↑", "Stress Coll.↓"]}
+  caption="Diffusion Policy places a square nut on a peg while the human arm moves over the task (designed set) or holds a static pose (stress set). Safe-Succ., safe success. Success, task success. Coll., collision rate. Rates in %. Each header displays the episodes kept out of the episodes run. We excluded 16 designed and 12 stress episodes, in which the robot or the object starts inside the obstacle. Guidance uses half of its pick-and-place guidance scale, a compromise between the two sets."
+  headers={["Method", "Designed Safe-Succ.↑ (124 of 140)", "Designed Success↑", "Designed Coll.↓", "Stress Safe-Succ.↑ (208 of 220)", "Stress Success↑", "Stress Coll.↓"]}
   rows={[
     ["Frozen generator", "8.1", "58.1", "83.9", "28.8", "74.5", "61.5"],
-    ["CBF-QP", "13.7", "58.1", "70.2", "21.6", "55.3", "57.2"],
+    ["AEGIS-style CBF-QP", "13.7", "58.1", "70.2", "21.6", "55.3", "57.2"],
     ["Guidance (ours)", "21.8", "24.2", "13.7", "6.7", "6.7", "4.8"],
     ["Hybrid (ours)", "37.1", "37.9", "0.8", "26.4", "26.4", "1.4"],
     ["Filter (ours)", "41.1", "41.1", "0.0", "31.3", "31.3", "1.9"],
   ]}
 />
+
+On the designed set, the filter has no observed collision and raises the safe success from 8.1 to 41.1%, while the AEGIS-style CBF-QP still collides in 70.2% of the episodes. On the stress set, the filter lowers the collision rate to 1.9%, but its safe success, 31.3 against 28.8%, stays within the noise, because it completes fewer tasks. Therefore, on a second task, the filter also lowers the collision rate, but not to zero on the stress set.
 
 <VideoGrid
   items={[
@@ -934,7 +1280,7 @@ NutAssemblySquare is a second task, in which the robot picks a square nut and pl
 
 <VideoGrid
   items={[{ src: "/projects/presage/videos/nut_fivepanel_c.mp4", label: "Designed, motion (c)" }]}
-  caption="Nut assembly, designed motion (c). Five panels: frozen generator, the published CBF-QP, Guidance (ours), Hybrid (ours) and Filter (ours)."
+  caption="Nut assembly, designed motion (c). Five panels: frozen generator, the AEGIS-style CBF-QP, Guidance (ours), Hybrid (ours) and Filter (ours)."
 />
 
 </Tab>
@@ -943,19 +1289,19 @@ NutAssemblySquare is a second task, in which the robot picks a square nut and pl
 
 ### VLA policies
 
-VLA policies output end-effector actions. The interface converts these actions into joint increments for the filter, and converts the filtered command back.
+We evaluate the safety layer with VLA policies, which output end-effector actions. The interface to the generators converts these actions into joint increments for the filter, and converts the filtered command back.
 
 #### SafeLIBERO
 
-SafeLIBERO adds static obstacles to 32 scenarios of the LIBERO benchmark, with 50 episodes each. The policy is π0.5, with its public checkpoint for LIBERO, and it acts on the translation of the end effector, as in the evaluation of AEGIS. As in that evaluation, the filter receives the obstacle from perception on the camera images, not from the simulator. At the start of each episode it detects the obstacle on the rendered camera images, turns the depth inside the detection into points, and fits one capsule around them.
+SafeLIBERO (Hu et al., 2026) adds static obstacles to 32 scenarios of the LIBERO benchmark (Liu et al., 2023), with 50 episodes each. The policy is π0.5 (Black et al., 2025), with its public checkpoint for LIBERO. As in the evaluation of AEGIS (Hu et al., 2026), the policy acts on the translation of the end effector, and the filter receives the obstacle from perception on the camera images, not from the simulator. In SafeLIBERO, each obstacle sits next to the target object or in the path to it, so the robot has little room to move away from it. We set the cap of 1 mm on each slack of the VLA filter after a test on 320 of these episodes, with collisions counted after the first five control steps. Without the cap and with the slack weights ρ = 10² and ν = 10 instead of 10⁴ and 10³, the filter collided in 54.7% of them, against 3.1% with the cap. Since this test changes the cap and the weights together, it does not isolate the effect of the cap. We compare our filter with our reproduction of the end-effector barrier of AEGIS on the same policy, and with the values that AEGIS reports. Since we compare with these reported values, we adopt the metrics of this benchmark. The collision avoidance rate (CAR) is the share of episodes in which the obstacle moves by 1 mm or less, and the task success rate (TSR) is the share of episodes that complete the task. TSR matches our task success, while CAR counts any displacement of the obstacle, with or without a collision, so it is not the complement of our collision rate. Therefore, we add our collision rate to compare with the previous experiments.
 
-<Figure src="/projects/presage/figures/fig_safelibero_setup.webp" alt="SafeLIBERO setup figure" caption="An example of the SafeLIBERO scenario. The robot picks the bowl on the ramekin, and a static red mug is the obstacle. The filter does not use the ground-truth pose of the obstacle. At the start of each episode, it detects the mug on the rendered camera images, turns the depth inside the detection into points (orange), and fits one capsule around them (cyan). The inset shows the camera view with the extent of the detected points." />
+<Figure src="/projects/presage/figures/fig_safelibero_setup.webp" alt="SafeLIBERO setup figure" caption="An example of the SafeLIBERO scenario. The robot picks the bowl on the ramekin, and a static red mug is the obstacle. At the start of each episode, the filter detects the mug on the rendered camera images, turns the depth inside the detection into points (orange), and fits one capsule around them (cyan). The inset shows the camera view with the extent of the detected points." />
 
 The SafeLIBERO scenarios are described on the [benchmark project page](https://vlsa-aegis.github.io/).
 
 <ResultsTable
-  caption="π0.5 performs 32 SafeLIBERO tasks with a static obstacle, which the filter perceives from the camera images. CAR, collision avoidance rate, episodes in which the obstacle moves by 1 mm or less. TSR, task success rate. Coll., collision rate. Rates in %."
-  headers={["Method", "CAR↑ (Episodes 1,527)", "TSR↑", "Coll.↓"]}
+  caption="π0.5 performs 32 SafeLIBERO tasks with a static obstacle. CAR, collision avoidance rate, episodes in which the position change of the obstacle, summed over x, y and z, stays at 1 mm or less at every control step after the objects settle. TSR, task success rate. Coll., collision rate. Rates in %, means of the four suite rates. The header displays the episodes kept out of the episodes run. We excluded 73 episodes (Supplementary Material, Sec. S1.2). Reported values from Hu et al. (2026), on their episodes."
+  headers={["Method", "CAR↑ (Episodes 1,527 of 1,600)", "TSR↑", "Coll.↓"]}
   rows={[
     ["Frozen π0.5", "20.8", "49.8", "68.2"],
     ["AEGIS, reported", "77.9", "68.1", "—"],
@@ -964,6 +1310,8 @@ The SafeLIBERO scenarios are described on the [benchmark project page](https://v
     ["Filter (ours)", "94.0", "30.6", "2.0"],
   ]}
 />
+
+Our filter lowers the collisions of the frozen policy further than our reproduction of AEGIS, and it reaches a higher CAR than AEGIS reports. However, it completes fewer tasks than the other methods. With a safety margin of 1 mm instead of 40 mm, and every other setting unchanged, its task success and collision rate come close to those of our reproduction of AEGIS. Therefore, the safety margin sets the balance between collisions and task success, and with a safety margin of 40 mm our filter trades completed tasks for fewer collisions.
 
 *On the clip plates, each panel reads either no collision or the overlap depth in millimetres.*
 
@@ -978,22 +1326,24 @@ The SafeLIBERO scenarios are described on the [benchmark project page](https://v
 
 #### LIBERO-Safety
 
-LIBERO-Safety is a separate benchmark, which we did not build, and whose obstacles can move. The policy is π0.5, fine-tuned on this benchmark. We run its 48 scenes with an obstacle, 13 of them with a moving obstacle, each from the 50 initial states of the benchmark. The filter reads the pose of the obstacle from the simulator and, on the scenes where the obstacle moves, predicts its motion from the velocity the benchmark declares. On the 13 scenes with a moving obstacle, the frozen policy collides in 15.2% of the episodes, against 39.8% on the static scenes, so the moving obstacles of the benchmark reach the robot less often than the static ones. We therefore author two scenes in which a human hand moves in over the task and back, so that the moving obstacle reaches the robot.
+LIBERO-Safety (Cui et al., 2026) is a benchmark whose obstacles can move and which neither we nor the authors of AEGIS built. The policy is again π0.5, with a checkpoint fine-tuned on this benchmark, so the two VLA experiments use two checkpoints of the same architecture. We run its 48 scenes with an obstacle, 13 of them with a moving obstacle, each from the 50 initial states of the benchmark. Here, the filter reads the pose of the obstacle from the simulator and, on the scenes where the obstacle moves, predicts its motion from the velocity that the benchmark declares. On the scenes with a moving obstacle, the frozen policy collides in 15.2% of the episodes, against 39.8% on the static scenes, so the moving obstacles of the benchmark reach the robot less often than the static ones. Therefore, we author two scenes in which a human hand moves in over the task and back, so that the moving obstacle reaches the robot.
 
-<Figure src="/projects/presage/figures/fig_liberosafety_setup.webp" alt="LIBERO-Safety setup figure" caption="An example of the LIBERO-Safety scenario, in one of the two scenes that we authored. A human hand, the obstacle, moves in over the basket and back along the cyan arrow. The translucent copy shows the hand at its closest point." />
+<Figure src="/projects/presage/figures/fig_liberosafety_setup.webp" alt="LIBERO-Safety setup figure" caption="An example of the LIBERO-Safety scenario, in one of the two scenes that we authored. A human hand moves in over the task along the cyan arrow and back. The translucent copy shows the other end of the motion." />
 
 <Figure src="/projects/presage/figures/fig_gallery_liberosafety.webp" alt="Authored LIBERO-Safety scenes gallery" caption="The two LIBERO-Safety scenes that we authored, (a) the soup scene and (b) the bowl scene. In each, a human hand moves in over the task along the cyan arrow and back." />
 
 The LIBERO-Safety scenes are described on the [benchmark project page](https://libero-safety.github.io/).
 
 <ResultsTable
-  caption="A fine-tuned π0.5 performs the LIBERO-Safety tasks, in the 48 scenes of the benchmark and in two scenes that we authored with a moving hand. Safe-Succ., safe success. Coll., collision rate. Rates in %. Task success is scored on 2,222 benchmark episodes."
-  headers={["Method", "Benchmark Safe-Succ.↑ (2,372)", "Benchmark Success↑", "Benchmark Coll.↓", "Authored Safe-Succ.↑ (100)", "Authored Success↑", "Authored Coll.↓"]}
+  caption="A fine-tuned π0.5 performs the LIBERO-Safety tasks, in the 48 scenes of the benchmark and in two scenes that we authored with a moving hand. Safe-Succ., safe success. Success, task success. Coll., collision rate. Rates in %. Each header displays the episodes kept out of the episodes run. We excluded 28 benchmark episodes, in which the robot overlaps the obstacle while the objects settle (Supplementary Material, Sec. S1.2)."
+  headers={["Method", "Benchmark Safe-Succ.↑ (2,372 of 2,400)", "Benchmark Success↑", "Benchmark Coll.↓", "Authored Safe-Succ.↑ (100 of 100)", "Authored Success↑", "Authored Coll.↓"]}
   rows={[
-    ["Frozen π0.5", "13.5", "17.8", "33.3", "15.0", "72.0", "74.0"],
-    ["Filter (ours)", "12.7", "12.7", "1.7", "73.0", "75.0", "4.0"],
+    ["Frozen π0.5", "12.6", "16.7", "33.3", "15.0", "72.0", "74.0"],
+    ["Filter (ours)", "12.0", "12.0", "1.7", "73.0", "75.0", "4.0"],
   ]}
 />
+
+On the scenes of the benchmark, the filter lowers the collision rate from 33.3 to 1.7%, but it does not raise the safe success, and it completes fewer tasks. On our two scenes, where the hand reaches the robot, it raises the safe success from 15.0 to 73.0%. Therefore, the filter lowers the collision rate of a second checkpoint of π0.5 on a second benchmark, but it raises the safe success only in our scenes, where the hand reaches the robot.
 
 *On the clip plates, each panel shows the signed clearance in millimetres.*
 
@@ -1014,28 +1364,30 @@ The LIBERO-Safety scenes are described on the [benchmark project page](https://l
 
 ### Real robot
 
-We run the safety layer on a real robot, a Realman RM65-BI arm with six joints. We fit its capsules to its collision meshes in the same way as for the simulated arms, and the filter protects the whole arm. A depth camera above the workspace observes the obstacle, a hand model that an operator moves on a rod, and the filter receives it as one capsule at each control step. In three hold runs, the arm holds a pose while the operator pushes the obstacle at it. In six reach runs, a diffusion planner trained on a reach task moves the arm between two targets while the obstacle is pushed at it.
+We run the safety layer on a real robot, a Realman RM65-BI arm with six joints. We fit its capsules to its collision meshes in the same way as for the simulated arms, and the filter enforces whole-arm collision avoidance. A depth camera above the workspace observes the obstacle, a hand model that an operator moves on a rod, and the filter receives it as one capsule at each control step. A Kalman filter (Kalman, 1960) with a constant-velocity model estimates the position and velocity of the center of this capsule. In three hold runs, the arm holds a pose while the operator pushes the obstacle at it. In six reach runs, a diffusion planner trained on a reach task moves the arm between two targets while the obstacle is pushed at it.
 
-<Figure src="/projects/presage/figures/fig_hardware_setup.webp" alt="Hardware setup figure" caption="The hardware setup. A Realman RM65-BI arm moves between two targets, A and B, while an operator pushes an obstacle toward it. The left panel shows the workspace, and the right panel shows the view of the overhead depth camera with the tracked obstacle." />
+<Figure src="/projects/presage/figures/fig_hardware_setup.webp" alt="Hardware setup figure" caption="The hardware setup. A Realman RM65-BI arm moves between two targets, A and B, while an operator pushes an obstacle toward it. (a) The workspace. (b) The view of the overhead depth camera with the tracked obstacle." />
 
 <ResultsTable
-  caption="The real Realman RM65-BI robot holds a pose (H) or reaches between two targets (P) while an obstacle is pushed at it. Limit, filter velocity limit. Laps, arrivals at a target. Tracked, control steps in which the obstacle is tracked. Solve and Plan, median time of one filter solve and of one motion plan."
+  caption="The real Realman RM65-BI robot holds a pose (H) or reaches between two targets (P) while an obstacle is pushed at it. Limit, filter velocity limit. Laps, arrivals at a target. Tracked, control steps with a fresh measurement of the obstacle. Solve and Plan, median time of one filter solve and of one motion plan."
   headers={["Run", "Control steps", "Limit (°/s)", "Laps", "Tracked (%)", "Median (ms)", "p95 (ms)", "Over 50 ms (%)", "Solve (ms)", "Plan (ms)"]}
   rows={[
     ["H1", "500", "10", "—", "64.6", "35.0", "53.9", "13.0", "6.69", "—"],
     ["H2", "500", "10", "—", "86.8", "35.0", "48.1", "3.2", "6.65", "—"],
     ["H3", "500", "10", "—", "65.0", "29.7", "41.2", "2.8", "6.69", "—"],
-    ["P2", "2000", "20", "4", "44.8", "31.8", "94.4", "21.3", "6.52", "58.7"],
+    ["P2", "2,000", "20", "4", "44.8", "31.8", "94.4", "21.3", "6.52", "58.7"],
     ["P3", "800", "20", "1", "56.3", "31.4", "92.2", "20.8", "6.56", "58.5"],
-    ["P4", "1000", "20", "2", "60.0", "31.2", "91.7", "20.7", "6.43", "58.0"],
-    ["P5", "1000", "20", "2", "38.5", "30.7", "93.8", "20.9", "6.51", "59.8"],
-    ["P6", "1000", "20", "2", "74.5", "32.4", "94.1", "20.9", "6.64", "58.7"],
-    ["P7", "1000", "20", "1", "54.8", "32.5", "93.5", "20.5", "6.32", "58.2"],
+    ["P4", "1,000", "20", "2", "60.0", "31.2", "91.7", "20.7", "6.43", "58.0"],
+    ["P5", "1,000", "20", "2", "38.5", "30.7", "93.8", "20.9", "6.51", "59.8"],
+    ["P6", "1,000", "20", "2", "74.5", "32.4", "94.1", "20.9", "6.64", "58.7"],
+    ["P7", "1,000", "20", "1", "54.8", "32.5", "93.5", "20.5", "6.32", "58.2"],
   ]}
 />
 
+In one hold run, the arm moves 16.3° away from its pose as the obstacle is pushed at it, and it returns to within 0.1° of its pose once the obstacle moves away. In the reach runs, the arm reaches its second target while the obstacle is pushed at it. The table above presents the timing of each run. The filter solves in 6.3 to 6.7 ms at the median, within the 50 ms period of the 20 Hz loop. In our implementation, which is not optimized for speed, the planner runs in the same control step once every five steps and takes 58 to 60 ms. These steps run late, and the following steps run shorter, so the mean period of the loop stays at 49.9 ms. These experiments are a proof of concept of the filter with live perception and a diffusion planner on a real robot.
+
 <ResultsTable
-  caption="Settings of the hardware experiment with the Realman RM65-BI arm. The calibration error is the mean ± the standard deviation over 200 held-out splits. The other parameters of the filter are those of the article."
+  caption="Settings of the hardware experiment with the Realman RM65-BI arm. The calibration error is the mean ± the standard deviation over 200 held-out splits. The other parameters of the filter are those of the parameters table."
   headers={["Parameter", "Value"]}
   rows={[
     ["Robot and filter", ""],
@@ -1056,7 +1408,15 @@ We run the safety layer on a real robot, a Realman RM65-BI arm with six joints. 
     ["Obstacle", "3D-printed hand model"],
     ["Obstacle extent, median", "120×139×68 mm"],
     ["Obstacle capsule radius, median", "63 mm"],
-    ["Tracker coasting limit", "0.5 s"],
+    ["Obstacle tracker", ""],
+    ["Model", "Kalman filter, constant velocity (Kalman, 1960)"],
+    ["State", "capsule centre and its velocity"],
+    ["Process noise, white acceleration", "2.0 m/s²"],
+    ["Measurement noise", "10 mm"],
+    ["Partial-view gate", "radius below 0.7 of the largest accepted radius"],
+    ["Coasting limit", "0.5 s"],
+    ["Coasting radius growth", "2σ + (0.05 m/s + 0.6 × speed) × coasting time"],
+    ["Axis and half-length smoothing", "time constant 0.15 s"],
     ["Runs", ""],
     ["Replanning interval of the reach planner", "5 control steps"],
     ["Distance between targets", "492 mm"],
@@ -1083,7 +1443,7 @@ Each clip is a panel of four views. The top row shows the workspace camera and t
 />
 
 <Figure src="/projects/presage/figures/fig_hardware_hold.webp" alt="Hold run deviation figure" caption="A hold run. The arm moves away from its held pose when the obstacle approaches, by 16.3° at 11.0 s, and returns to it once the obstacle moves away. Each panel reports the time and the deviation from the held pose." />
-<Figure src="/projects/presage/figures/fig_hardware_reach.webp" alt="Reach run overhead figure" caption="A reach run, seen from the overhead camera. The diffusion planner drives the arm from target A to target B, 492 mm apart, while the obstacle is pushed at it. The arm arrives within 49 mm of target B at 17.5 s." />
+<Figure src="/projects/presage/figures/fig_hardware_reach.webp" alt="Reach run overhead figure" caption="A reach run, seen from the overhead camera. The reach planner drives the arm from target A to target B, 492 mm apart, while the obstacle is pushed at it. The arm arrives within 49 mm of target B at 17.5 s." />
 
 **Full clip inventory** (external archive, link coming soon).
 
