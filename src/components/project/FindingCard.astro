@@ -1,0 +1,50 @@
+---
+// One finding: the question, the answer, its video(s) and links to the
+// experiments that support the answer. `stack` puts the videos below the text.
+// `answerLink` turns one part of the answer text into a link.
+interface Video { src: string; label?: string; }
+interface Link { href: string; label: string; }
+interface AnswerLink { text: string; href: string; }
+interface Props {
+  q: string;
+  question: string;
+  answer: string;
+  videos: Video[];
+  links?: Link[];
+  answerLink?: AnswerLink;
+  stack?: boolean;
+}
+const { q, question, answer, videos, links = [], answerLink, stack = false } = Astro.props;
+const cut = answerLink ? answer.indexOf(answerLink.text) : -1;
+if (answerLink && cut < 0) throw new Error(`FindingCard ${q}: answerLink text not in answer`);
+---
+<article class:list={['finding', { stack }]} id={`finding-${q.toLowerCase()}`}>
+  <div class="finding-text">
+    <span class="finding-q">{q}</span>
+    <h3 class="finding-question">{question}</h3>
+    <p class="finding-answer">
+      {answerLink && cut >= 0 ? (
+        <>{answer.slice(0, cut)}<a href={answerLink.href}>{answerLink.text}</a>{answer.slice(cut + answerLink.text.length)}</>
+      ) : answer}
+    </p>
+    {links.length > 0 && (
+      <p class="finding-links">
+        <span>Experiments:</span>
+        {links.map((l) => <a href={l.href}>{l.label}</a>)}
+      </p>
+    )}
+  </div>
+  <div class="finding-media">
+    {videos.map((v) => (
+      <figure>
+        <div class="zoom-wrap">
+          <video autoplay muted loop playsinline controls preload="metadata">
+            <source src={v.src} type="video/mp4" />
+          </video>
+          <button type="button" class="zoom-btn" data-zoom-video={v.src} aria-label="Zoom video">⤢</button>
+        </div>
+        {v.label && <figcaption>{v.label}</figcaption>}
+      </figure>
+    ))}
+  </div>
+</article>

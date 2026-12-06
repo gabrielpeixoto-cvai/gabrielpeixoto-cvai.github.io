@@ -1,0 +1,51 @@
+---
+// A section that is closed by default. The summary shows the title and
+// optional tags. A link to #<id> opens the toggle and scrolls to it.
+// Videos inside play only while the toggle is open.
+interface Props { id: string; title: string; tags?: string[]; }
+const { id, title, tags = [] } = Astro.props;
+---
+<details class="toggle" id={id}>
+  <summary>
+    <span class="toggle-title">{title}</span>
+    {tags.length > 0 && (
+      <span class="toggle-tags">
+        {tags.map((t) => <span class="toggle-tag">{t}</span>)}
+      </span>
+    )}
+  </summary>
+  <div class="toggle-body">
+    <slot />
+  </div>
+</details>
+
+<script>
+  const syncVideos = (d: HTMLDetailsElement) => {
+    d.querySelectorAll('video').forEach((v) => {
+      if (d.open) v.play?.().catch(() => {});
+      else v.pause?.();
+    });
+  };
+  const openFromHash = () => {
+    const id = decodeURIComponent(location.hash.slice(1));
+    if (!id) return;
+    const el = document.getElementById(id);
+    if (el instanceof HTMLDetailsElement && el.classList.contains('toggle')) {
+      el.open = true;
+      el.scrollIntoView({ block: 'start' });
+    }
+  };
+  document.querySelectorAll<HTMLDetailsElement>('details.toggle').forEach((d) => {
+    syncVideos(d);
+    d.addEventListener('toggle', () => syncVideos(d));
+  });
+  // A second click on the same link does not fire hashchange, so open on click too.
+  document.addEventListener('click', (e) => {
+    const a = (e.target as HTMLElement).closest<HTMLAnchorElement>('a[href^="#"]');
+    if (!a) return;
+    const el = document.getElementById(decodeURIComponent(a.hash.slice(1)));
+    if (el instanceof HTMLDetailsElement && el.classList.contains('toggle')) el.open = true;
+  });
+  window.addEventListener('hashchange', openFromHash);
+  openFromHash();
+</script>
