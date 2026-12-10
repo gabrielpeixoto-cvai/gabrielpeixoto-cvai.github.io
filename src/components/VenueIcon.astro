@@ -16,7 +16,8 @@ const { icon, locale } = Astro.props;
 const LOGOS = {
   ieee: { si: siIeee, box: [0, 8.502, 24, 6.997], height: 11 },
   acm: { si: siAcm, box: [0, 0, 24, 24], height: 16 },
-  arxiv: { si: siArxiv, box: [2.852, 0, 18.296, 24], height: 16 },
+  // The arXiv mark has thin outlined strokes, so it gets a little more height.
+  arxiv: { si: siArxiv, box: [2.852, 0, 18.296, 24], height: 19 },
 } as const;
 const GENERIC = {
   springer: { octicon: 'book', title: 'Springer' },
