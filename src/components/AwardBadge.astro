@@ -1,0 +1,9 @@
+---
+// A trophy badge for a publication award, for example "Best Paper Award".
+// Icon: "trophy" from GitHub Octicons (@primer/octicons, MIT license), rendered at build time.
+import octicons from '@primer/octicons';
+interface Props { award: string; }
+const { award } = Astro.props;
+const trophy = octicons.trophy.toSVG({ width: 14, height: 14, 'aria-hidden': 'true' });
+---
+<span class="award-badge"><Fragment set:html={trophy} />{award}</span>

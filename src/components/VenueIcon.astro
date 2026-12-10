@@ -1,0 +1,41 @@
+---
+// Icon shown before the venue line of a publication.
+// Publisher logos: Simple Icons (simple-icons, CC0-1.0), drawn in a 24x24 box. Each viewBox
+// below is cropped to the measured outline of the logo, so a wide logo (IEEE) stays legible.
+// Generic icons: GitHub Octicons (@primer/octicons, MIT). Simple Icons has no Springer logo,
+// so Springer uses the generic "book" icon.
+// All icons are monochrome (currentColor), so they follow the text color of both themes.
+import { siIeee, siAcm, siArxiv } from 'simple-icons';
+import octicons from '@primer/octicons';
+import { t } from '../i18n/ui.mjs';
+
+export type VenueIconName = 'ieee' | 'acm' | 'arxiv' | 'springer' | 'conference' | 'journal';
+interface Props { icon: VenueIconName; locale: string; }
+const { icon, locale } = Astro.props;
+
+const LOGOS = {
+  ieee: { si: siIeee, box: [0, 8.502, 24, 6.997], height: 11 },
+  acm: { si: siAcm, box: [0, 0, 24, 24], height: 16 },
+  // The arXiv mark has thin outlined strokes, so it gets a little more height.
+  arxiv: { si: siArxiv, box: [2.852, 0, 18.296, 24], height: 19 },
+} as const;
+const GENERIC = {
+  springer: { octicon: 'book', title: 'Springer' },
+  journal: { octicon: 'book', title: t(locale, 'venue.journal') },
+  conference: { octicon: 'people', title: t(locale, 'venue.conference') },
+} as const;
+
+let svg: string;
+let title: string;
+if (icon in LOGOS) {
+  const { si, box, height } = LOGOS[icon as keyof typeof LOGOS];
+  const width = +(height * (box[2] / box[3])).toFixed(1);
+  svg = `<svg viewBox="${box.join(' ')}" width="${width}" height="${height}" aria-hidden="true"><path d="${si.path}"/></svg>`;
+  title = si.title;
+} else {
+  const g = GENERIC[icon as keyof typeof GENERIC];
+  svg = octicons[g.octicon].toSVG({ width: 15, height: 15, 'aria-hidden': 'true' });
+  title = g.title;
+}
+---
+<span class="venue-icon" role="img" aria-label={title} title={title}><Fragment set:html={svg} /></span>

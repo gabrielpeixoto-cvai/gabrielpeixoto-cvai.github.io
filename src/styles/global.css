@@ -13,6 +13,7 @@
   --accent: #3fb950;
   --accent-fg: #06240d;
   --border: #2a313a;
+  --award: #e3b341;
   color-scheme: dark;
 }
 :root[data-theme='light'] {
@@ -23,6 +24,7 @@
   --accent: #1a7f37;
   --accent-fg: #ffffff;
   --border: #d0d7de;
+  --award: #9a6700;
   color-scheme: light;
 }
 * { box-sizing: border-box; }
@@ -153,6 +155,34 @@ body.lightbox-open { overflow: hidden; }
 }
 .tabpanel[hidden] { display: none; }
 .tabpanel > :first-child { margin-top: 0; }
+
+/* Award badge (publications) */
+.award-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  padding: .05rem .55rem;
+  border: 1px solid var(--award);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--award) 12%, transparent);
+  color: var(--award);
+  font-size: .8rem;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.award-badge svg { fill: currentColor; flex: none; }
+
+/* Publisher logo before the venue line (publications) */
+.venue-icon {
+  display: inline-flex;
+  align-items: center;
+  height: 1em;
+  margin-right: .4rem;
+  vertical-align: -2px;
+}
+.venue-icon svg { fill: currentColor; }
 
 /* Toggles: sections closed by default (project pages) */
 .toggle {

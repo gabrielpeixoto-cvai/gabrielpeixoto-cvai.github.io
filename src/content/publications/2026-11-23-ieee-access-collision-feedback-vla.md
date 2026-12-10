@@ -2,6 +2,7 @@
 title: "Integrating Collision Feedback Into Vision-Language-Action Models for Safe Shared Space Operations"
 date: 2026-11-23
 venue: "IEEE Access, vol. 14, pp. 186116–186130"
+venueIcon: "ieee"
 paperurl: "https://doi.org/10.1109/ACCESS.2026.3756214"
 excerpt: "An unsolved problem paper that examines how robot learning systems can collect, interpret and incorporate collision feedback during execution, with a focus on vision-language-action models in spaces shared with people. It contributes a structured research agenda of the open challenges for collision-aware operation."
 citation: 'de Carvalho, G. P., Yamada, F. M., Takahashi, H., Sawanobori, T., & Horii, T. (2026). &quot;Integrating Collision Feedback Into Vision-Language-Action Models for Safe Shared Space Operations.&quot; <i>IEEE Access</i>, 14, 186116–186130. https://doi.org/10.1109/ACCESS.2026.3756214'
