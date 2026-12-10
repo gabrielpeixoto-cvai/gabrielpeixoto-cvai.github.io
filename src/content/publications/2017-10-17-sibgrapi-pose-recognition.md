@@ -2,9 +2,18 @@
 title: "Comparing pose recognition algorithms and introducing a new approach"
 date: 2017-10-17
 venue: "Conference on Graphics, Patterns and Images (SIBGRAPI), 30th"
-paperurl: "https://sibgrapi2017.ic.uff.br/e-proceedings/assets/papers/WIP/WIP4.pdf"
+paperurl: "https://web.archive.org/web/20190120045926/http://sibgrapi2017.ic.uff.br/e-proceedings/assets/papers/WIP/WIP4.pdf"
 excerpt: "A low-cost, real-time RGB hand-pose recognition scheme for interaction with 3D objects, with a comparative study of classification algorithms."
 citation: 'CARVALHO, G. P.; FERREIRA, F. T.; BRANDÃO, A. L. "Comparing pose recognition algorithms and introducing a new approach." In: Conference on Graphics, Patterns and Images, 30. (SIBGRAPI), 2017, Niterói, RJ. Porto Alegre: Sociedade Brasileira de Computação, 2017.'
+bibtex: |
+  @inproceedings{decarvalho2017comparing,
+    title     = {Comparing pose recognition algorithms and introducing a new approach},
+    author    = {de Carvalho, Gabriel Peixoto and Ferreira, Fernando Teubl and Brand{\~a}o, Andr{\'e} Luiz},
+    booktitle = {Conference on Graphics, Patterns and Images, 30 (SIBGRAPI)},
+    address   = {Niter{\'o}i, RJ},
+    publisher = {Sociedade Brasileira de Computa{\c{c}}{\~a}o},
+    year      = {2017},
+  }
 ---
 
 ## Abstract

@@ -1,6 +1,6 @@
 ---
 title: "Data-Driven Motion Planning: A Survey on Deep Neural Networks, Reinforcement Learning, and Large Language Model Approaches"
-date: 2025-02-01
+date: 2025-03-17
 venue: "IEEE Access, vol. 13, pp. 52195–52245"
 paperurl: "https://doi.org/10.1109/ACCESS.2025.3552225"
 excerpt: "A survey of data-driven motion planning across three paradigms — deep neural networks, reinforcement learning, and large language models — covering how they improve sampling efficiency, optimize control policies, and enable task planning from natural-language instructions."
@@ -19,6 +19,4 @@ bibtex: |
 
 ## Abstract
 
-Recent advances in deep neural networks, reinforcement learning, and large language models have opened new possibilities for solving motion planning problems. This survey reviews data-driven motion planning across these three paradigms, examining how they improve sampling efficiency, optimize control policies, and enable task planning from natural-language instructions, and it discusses the open challenges and future directions for the field.
-
-_Replace this summary with the paper's official abstract._
+Motion planning is a fundamental challenge in robotics, involving the creation of trajectories from start to goal states while meeting constraints like collision avoidance and joint limits. Its complexity increases with the number of robot joints. Several traditional approaches tackle this problem, such as sampling motion planning, grid-based methods, potential fields, and optimization techniques. Recent advancements in deep neural networks, reinforcement learning, and large language models enable new possibilities for solving motion planning problems by improving sampling efficiency, optimizing control policies, and enabling task planning through natural language prompts. This survey comprehensively reviews these novel approaches, providing background knowledge, analyzing key contributions, and identifying common patterns, limitations, and research gaps. Our work is the first to integrate all three major data-driven approaches, discussing their applications and future research directions.
