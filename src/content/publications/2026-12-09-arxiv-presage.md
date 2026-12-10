@@ -8,9 +8,9 @@ paperurl: "https://arxiv.org/abs/2612.14886"
 excerpt: "A training-free safety layer that reroutes the whole arm of a robot under a frozen generative policy around a moving obstacle. In the pick-and-place task with a moving human arm, it raises the safe success rate of Diffusion Policy from 20.5% to 61.5% with no collision, while no baseline exceeds 32.7% with our generators."
 citation: 'de Carvalho, G. P., Yamada, F. M., Takahashi, H., Sawanobori, T., & Horii, T. (2026). &quot;PRESAGE: Predictive RErouting for Safe Action GEneration.&quot; <i>arXiv preprint arXiv:2612.14886</i>. https://doi.org/10.48550/arXiv.2612.14886'
 bibtex: |
-  @misc{peixotodecarvalho2026presage,
+  @misc{decarvalho2026presage,
     title         = {{PRESAGE}: Predictive {RE}routing for Safe Action {GE}neration},
-    author        = {Peixoto de Carvalho, Gabriel and Yamada, Fernanda Miyuki and Takahashi, Hiroki and Sawanobori, Tetsuya and Horii, Takato},
+    author        = {de Carvalho, Gabriel Peixoto and Yamada, Fernanda Miyuki and Takahashi, Hiroki and Sawanobori, Tetsuya and Horii, Takato},
     year          = {2026},
     eprint        = {2612.14886},
     archivePrefix = {arXiv},
