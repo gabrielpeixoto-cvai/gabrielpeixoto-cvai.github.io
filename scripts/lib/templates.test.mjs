@@ -27,6 +27,11 @@ test('publication template omits paperurl (empty would fail .url())', () => {
   assert.doesNotMatch(contents, /paperurl/);
 });
 
+test('publication template defaults authorship to main', () => {
+  const { contents } = scaffold('publication', 'A Paper', D);
+  assert.match(contents, /authorship: "main"/);
+});
+
 test('talk template includes event fields and a type default', () => {
   const { contents } = scaffold('talk', 'A Talk', D);
   assert.match(contents, /type: "Talk"/);

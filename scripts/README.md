@@ -25,6 +25,17 @@ The generated front matter validates against the schema in `src/content.config.t
 
 Creates one publication file per entry (skipping any that already exist), mapping title/year/venue/url and preserving the raw entry in the `bibtex` field. Then review each file and fill in the `citation` and abstract. Existing files are never overwritten.
 
+## Publication display fields
+
+Optional front-matter fields that change how a publication appears:
+
+| field | values | effect |
+|-------|--------|--------|
+| `authorship` | `"main"` (default) or `"coauthor"` | puts the paper under "Main author" or "Co-author" on the Publications page |
+| `award` | text, for example `"Best Paper Award"` | shows a trophy badge on the list and on the paper page |
+| `venueIcon` | `"ieee"`, `"acm"`, `"arxiv"`, `"springer"`, `"conference"`, `"journal"` | shows an icon before the venue line (publisher logos from Simple Icons, generic icons from Octicons) |
+| `bibtex` | a BibTeX entry | shows a BibTeX block with a Copy button on the paper page |
+
 ## Translate content
 
     npm run translate                          # ja + pt-br, Ollama provider (default)

@@ -27,7 +27,8 @@ function frontMatter(type, title, iso) {
     case 'teaching':
       return `${t}\ndate: ${iso}\ntype: "Course"\nvenue: ""\nlocation: ""\nexcerpt: ""`;
     case 'publication':
-      return `${t}\ndate: ${iso}\nvenue: ""\ncitation: ""\nexcerpt: ""`;
+      // authorship: "main" (first or main author) or "coauthor".
+      return `${t}\ndate: ${iso}\nauthorship: "main"\nvenue: ""\ncitation: ""\nexcerpt: ""`;
     case 'portfolio':
       return `${t}\ndate: ${iso}\nexcerpt: ""`;
     default:

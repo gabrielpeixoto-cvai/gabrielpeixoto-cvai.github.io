@@ -11,20 +11,35 @@ export function getStaticPaths() {
 const { locale } = Astro.params as { locale: string };
 const pubs = localizedEntries(await getCollection('publications'), locale)
   .sort((a, b) => b.data.date.getTime() - a.data.date.getTime());
+// One section per authorship role, newest first inside each. Empty sections are not shown.
+const sections = [
+  { id: 'main-author', role: 'main', heading: t(locale, 'heading.pubMain') },
+  { id: 'co-author', role: 'coauthor', heading: t(locale, 'heading.pubCoauthor') },
+]
+  .map((s) => ({ ...s, items: pubs.filter((p) => p.data.authorship === s.role) }))
+  .filter((s) => s.items.length > 0);
 ---
 <BaseLayout locale={locale} title={t(locale, 'heading.publications')} description="Publications by Gabriel Peixoto de Carvalho.">
   <h1>{t(locale, 'heading.publications')}</h1>
   {pubs.length === 0 ? (
     <p style="color:var(--muted);">{t(locale, 'empty.publications')}</p>
   ) : (
-    pubs.map((p) => (
-      <PublicationCard
-        title={p.data.title}
-        venue={p.data.venue}
-        date={p.data.date}
-        excerpt={p.data.excerpt}
-        href={`/${locale}/publications/${parseEntryId(p.id).baseId}/`}
-      />
+    sections.map((s) => (
+      <section id={s.id}>
+        <h2>{s.heading}</h2>
+        {s.items.map((p) => (
+          <PublicationCard
+            title={p.data.title}
+            venue={p.data.venue}
+            date={p.data.date}
+            excerpt={p.data.excerpt}
+            award={p.data.award}
+            venueIcon={p.data.venueIcon}
+            locale={locale}
+            href={`/${locale}/publications/${parseEntryId(p.id).baseId}/`}
+          />
+        ))}
+      </section>
     ))
   )}
 </BaseLayout>

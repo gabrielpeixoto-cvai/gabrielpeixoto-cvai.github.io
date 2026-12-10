@@ -6,7 +6,13 @@ const publications = defineCollection({
   schema: z.object({
     title: z.string(),
     date: z.coerce.date(),
+    // "main": first or main author. "coauthor": a publication I contributed to.
+    authorship: z.enum(['main', 'coauthor']).default('main'),
     venue: z.string(),
+    // An award of the paper, for example "Best Paper Award". Shown as a badge.
+    award: z.string().optional(),
+    // Icon before the venue line: a publisher logo, or a generic conference or journal icon.
+    venueIcon: z.enum(['ieee', 'acm', 'arxiv', 'springer', 'conference', 'journal']).optional(),
     paperurl: z.string().url().optional(),
     citation: z.string(),
     excerpt: z.string().optional(),
